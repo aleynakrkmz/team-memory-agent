@@ -27,6 +27,8 @@ from app.commit.commit import CommitError, approve_and_commit, entitled_reviewer
 from app.review.queue import clarification_ids, meeting_proposals, pending
 from app.schemas import EvidenceSource, ProposedUpdate, TaskRecord
 from app.store.store import MemoryStore
+from app.trace.recorder import LiveTracer, activated
+from app.trace.stages import trace_commit, trace_review, trace_validation_result
 from app.validate.validate import Rule2Settings, ValidationResult, validate_meeting
 
 ACTION_WORDS = {"create": "create", "assign": "reassign", "set_due_date": "new due date",
@@ -96,6 +98,7 @@ def review_meeting(
                                    clarification_ids=clarification_ids(store), settings=settings)
         check = results[[i for i, _ in everything].index(pid)]
         p = check.proposal
+        trace_validation_result(check, proposal_id=pid, when="review")
         for line in describe(pid, p, check, store):
             say(line)
 
@@ -109,6 +112,13 @@ def review_meeting(
         record = {"proposal_id": pid, "action": p.action.value, "task_id": p.task_id, "status": check.status,
                   "decision": choice, "review_id": None, "committed": None, "error": None}
         if choice == "quit":
+            trace_review(
+                proposal_id=pid, decision="quit", reviewer=reviewer, task_id=p.task_id,
+                task_version=p.task_version, validation_status=check.status, review_id=None, committed=None,
+            )
+            trace_commit(
+                proposal_id=pid, executed=False, task_id=p.task_id, task_version=p.task_version, decision="quit",
+            )
             say("    stopped; the remaining proposals stay in the list.")
             break
         if choice == "approve":
@@ -131,6 +141,27 @@ def review_meeting(
             record["review_id"] = store.add_review(pid, decision="reject", reviewer=reviewer, note=note)
             say(f"    rejected ({record['review_id']}).")
         log.append(record)
+        trace_review(
+            proposal_id=pid,
+            decision=record["decision"],
+            reviewer=reviewer,
+            task_id=p.task_id,
+            task_version=p.task_version,
+            validation_status=check.status,
+            review_id=record["review_id"],
+            committed=record["committed"],
+        )
+        # An approval writes its own commit line inside commit(). Reject and skip did not.
+        if record["decision"] != "approve":
+            trace_commit(
+                proposal_id=pid,
+                executed=False,
+                review_id=record["review_id"],
+                task_id=p.task_id,
+                task_version=p.task_version,
+                decision=record["decision"],
+                error=record["error"],
+            )
         say("")
 
     say("Task list now:")
@@ -145,11 +176,25 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--meeting", type=int, required=True)
     ap.add_argument("--reviewer", help="who decides; default: the team's coordinator")
     ap.add_argument("--decisions", type=Path, help='JSON like {"P1": "approve", "*": "skip"}; no questions are asked')
+    ap.add_argument(
+        "--trace",
+        type=Path,
+        default=None,
+        help="Append review and commit events to this JSONL trace. "
+        "Default: trace_path on the latest run record for the meeting, if any.",
+    )
     a = ap.parse_args(argv)
     decisions = json.loads(a.decisions.read_text(encoding="utf-8")) if a.decisions else None
     with MemoryStore.open(a.db) as store:
+        path, run_id = _linked_trace(store, a.meeting)
+        if a.trace is not None:
+            path = a.trace
+        tracer = None
+        if path is not None:
+            tracer = LiveTracer(path, run_id=run_id or "review", meeting_no=a.meeting)
         try:
-            review_meeting(store, a.meeting, reviewer=a.reviewer, decisions=decisions)
+            with activated(tracer):
+                review_meeting(store, a.meeting, reviewer=a.reviewer, decisions=decisions)
         except CommitError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
@@ -157,3 +202,21 @@ def main(argv: list[str] | None = None) -> int:
             print("\nstopped; nothing else was changed.", file=sys.stderr)
             return 1
     return 0
+
+
+def _linked_trace(store: MemoryStore, meeting_no: int) -> tuple[Path | None, str | None]:
+    """The live trace the pipeline linked from this meeting's latest run record."""
+    chosen: tuple[Path, str] | None = None
+    for record in store.run_records():
+        if record["meeting_no"] != meeting_no:
+            continue
+        try:
+            metrics = json.loads(record["metrics_json"] or "{}")
+        except ValueError:
+            continue
+        path = metrics.get("trace_path")
+        if path:
+            chosen = (Path(path), str(record["run_id"]))
+    if chosen is None:
+        return None, None
+    return chosen

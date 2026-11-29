@@ -33,6 +33,10 @@ so the meeting controller can fall back to the B1 rules.
 
 Stage lines go to stderr (`extract...`, `agent case 1/2 step 1...`).
 Stdout stays the preview JSON.
+
+``--trace path.jsonl`` appends a live JSONL trace as the run happens.
+With ``--db`` and no ``--trace``, the file is written next to the database
+(``memory.<run-id>.jsonl``). See docs/tracing.md.
 """
 
 import argparse
@@ -68,6 +72,19 @@ from app.store.session import (
     record_failure,
     record_preview,
 )
+from app.trace.recorder import LiveTracer, activated, client_model, elapsed_ms, token_usage, usage_len
+from app.trace.recorder import default_trace_path
+from app.trace.stages import (
+    input_summary,
+    trace_extract_attempt,
+    trace_extract_failed,
+    trace_extract_result,
+    trace_ingest,
+    trace_matches,
+    trace_routes,
+    trace_skipped,
+    trace_validation,
+)
 from app.transcript import find_agent_inputs, load_meeting
 
 _TASKS = TypeAdapter(list[TaskRecord])
@@ -99,10 +116,49 @@ def run_meeting(
         if history is None:
             history = _history_from_disk(agent_inputs, meeting)
         _progress(f"B2: one prompt with {len(history)} earlier meeting(s)...")
-        result = run_b2(meeting, history, tasks, team, client)
+        summary = input_summary(meeting, tasks)
+        summary["earlier_meetings"] = len(history)
+        model = client_model(client)
+        started_at = time.monotonic()
+        usage_before = usage_len(client)
+        trace_extract_attempt(attempt=1, model=model, input_summary=summary, system="prompts/b2.md")
+        try:
+            result = run_b2(meeting, history, tasks, team, client)
+        except B2Error as exc:
+            trace_extract_failed(attempt=exc.attempts, error=str(exc), model=model, system="prompts/b2.md")
+            tokens = token_usage(client, usage_before)
+            trace_extract_result(
+                model=model,
+                system="prompts/b2.md",
+                candidate_count=0,
+                attempts=exc.attempts,
+                latency_ms=elapsed_ms(started_at),
+                prompt_tokens=tokens["prompt_tokens"],
+                output_tokens=tokens["output_tokens"],
+                input_summary=summary,
+                errors=[str(exc)],
+                failed=True,
+            )
+            raise
         if run_info is not None:
             run_info.update(result.info)
-        return MeetingPreview(
+        tokens = token_usage(client, usage_before)
+        trace_extract_result(
+            model=model,
+            system="prompts/b2.md",
+            candidate_count=len(result.candidates),
+            attempts=int(result.info.get("b2_calls") or 1),
+            latency_ms=elapsed_ms(started_at),
+            prompt_tokens=tokens["prompt_tokens"],
+            output_tokens=tokens["output_tokens"],
+            input_summary=summary,
+            errors=[],
+            failed=False,
+        )
+        trace_skipped("match", "b2 does not score tasks")
+        trace_skipped("route", "b2 does not route")
+        trace_skipped("agent", "b2 has no agent")
+        preview = MeetingPreview(
             project_id=meeting.project_id,
             meeting_no=meeting.meeting_no,
             meeting_date=meeting.meeting_date,
@@ -112,9 +168,25 @@ def run_meeting(
             proposals=result.proposals,
             agent_decisions=[],
         )
+        trace_validation(meeting, team, tasks, preview.proposals)
+        return preview
     if system == "b1":
         _progress("extract (B1 rules)...")
+        started_at = time.monotonic()
         candidates = extract_b1(meeting, tasks, team)
+        trace_extract_result(
+            model=None,
+            system="app/baseline/b1.py",
+            candidate_count=len(candidates),
+            attempts=1,
+            retries=0,
+            latency_ms=elapsed_ms(started_at),
+            prompt_tokens=None,
+            output_tokens=None,
+            input_summary=input_summary(meeting, tasks),
+            errors=[],
+            failed=False,
+        )
     else:
         if client is None:
             raise RuntimeError("the agent system needs a model client")
@@ -122,8 +194,10 @@ def run_meeting(
         candidates = extract_candidates(meeting, client, tasks=tasks)
     _progress("match...")
     matches = match_candidates(candidates, tasks, meeting.meeting_date)
+    trace_matches(matches)
     _progress("route...")
     decisions = route_candidates(meeting, candidates, matches, tasks, team)
+    trace_routes(decisions)
     agent_decisions: list[AgentDecision] = []
     if system == "agent" and any(decision.route == RouteKind.hard for decision in decisions):
         if reader is None:
@@ -146,7 +220,7 @@ def run_meeting(
             client=client,
             reader=reader,
         )
-    return MeetingPreview(
+    preview = MeetingPreview(
         project_id=meeting.project_id,
         meeting_no=meeting.meeting_no,
         meeting_date=meeting.meeting_date,
@@ -156,6 +230,8 @@ def run_meeting(
         proposals=_proposals(decisions, agent_decisions),
         agent_decisions=agent_decisions,
     )
+    trace_validation(meeting, team, tasks, preview.proposals)
+    return preview
 
 
 def _history_from_disk(agent_inputs: Path | None, meeting: MeetingTranscript) -> list[MeetingTranscript]:
@@ -225,9 +301,16 @@ def main(argv: list[str] | None = None, *, client: LLMClient | None = None) -> i
         default=None,
         help="Run id for the stored run record. Default: <project>-m<meeting>-<UTC time>.",
     )
+    parser.add_argument(
+        "--trace",
+        type=Path,
+        default=None,
+        help="Append a live JSONL trace. With --db, the default is a file next to the database.",
+    )
     args = parser.parse_args(argv)
     if args.db is not None:
         return _main_with_store(args, client)
+    tracer: LiveTracer | None = None
     try:
         agent_inputs = find_agent_inputs(args.project)
         meeting, team = load_meeting(agent_inputs, args.meeting, transcript_file=args.transcript_file)
@@ -237,15 +320,24 @@ def main(argv: list[str] | None = None, *, client: LLMClient | None = None) -> i
             client = ollama_client_from_env()
         if args.tasks is None:
             print("warning: no task list was passed; matching against an empty list", file=sys.stderr)
-        preview = run_meeting(
-            meeting,
-            tasks,
-            team,
-            client,
-            agent_inputs=agent_inputs,
-            clarifications=clarifications,
-            system=args.system,
-        )
+        run_id = args.run_id or default_run_id(team.project_id, meeting.meeting_no, args.system)
+        tracer = _start_trace(args, project_id=team.project_id, meeting_no=meeting.meeting_no, run_id=run_id)
+        with activated(tracer):
+            try:
+                trace_ingest(meeting, team, tasks)
+                preview = run_meeting(
+                    meeting,
+                    tasks,
+                    team,
+                    client,
+                    agent_inputs=agent_inputs,
+                    clarifications=clarifications,
+                    system=args.system,
+                )
+                _end_trace(tracer, stop_reason="completed")
+            except Exception as exc:
+                _end_trace(tracer, stop_reason=_failure_stop(exc), detail=str(exc))
+                raise
     except (ExtractionError, B2Error) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -269,50 +361,63 @@ def _main_with_store(args: argparse.Namespace, client: LLMClient | None) -> int:
     run_id = args.run_id or default_run_id(team.project_id, meeting.meeting_no, args.system)
     started = time.monotonic()
     with store:
-        try:
-            tasks, notes = prepare_meeting(store, agent_inputs=agent_inputs, meeting=meeting, team=team, seed=seed)
-        except (StoreError, ValueError) as exc:
-            print(f"error: {exc}", file=sys.stderr)
-            return 1
-        for note in notes:
-            _progress(f"db: {note}")
-        _progress(f"db: {len(tasks)} current tasks, run {run_id} ({args.system})")
-        try:
-            if client is None and args.system != "b1":
-                client = ollama_client_from_env()
-            history = [store.meeting(no) for no in store.meeting_numbers() if no < meeting.meeting_no]
-            run_info: dict = {}
-            calls_before = len(getattr(client, "usage", []))
-            with SqliteMemory(args.db, project_id=team.project_id, clarifications=clarifications) as reader:
-                preview = run_meeting(
-                    meeting, tasks, team, client, reader=reader, system=args.system,
-                    history=history, run_info=run_info,
+        tracer = _start_trace(args, project_id=team.project_id, meeting_no=meeting.meeting_no, run_id=run_id)
+        with activated(tracer):
+            try:
+                tasks, notes = prepare_meeting(store, agent_inputs=agent_inputs, meeting=meeting, team=team, seed=seed)
+            except (StoreError, ValueError) as exc:
+                _end_trace(tracer, stop_reason="error", detail=str(exc))
+                print(f"error: {exc}", file=sys.stderr)
+                return 1
+            for note in notes:
+                _progress(f"db: {note}")
+            _progress(f"db: {len(tasks)} current tasks, run {run_id} ({args.system})")
+            trace_ingest(meeting, team, tasks)
+            try:
+                if client is None and args.system != "b1":
+                    client = ollama_client_from_env()
+                history = [store.meeting(no) for no in store.meeting_numbers() if no < meeting.meeting_no]
+                run_info: dict = {}
+                calls_before = len(getattr(client, "usage", []))
+                with SqliteMemory(args.db, project_id=team.project_id, clarifications=clarifications) as reader:
+                    preview = run_meeting(
+                        meeting, tasks, team, client, reader=reader, system=args.system,
+                        history=history, run_info=run_info,
+                    )
+            except (ExtractionError, B2Error) as exc:
+                stop = _failure_stop(exc)
+                _end_trace(tracer, stop_reason=stop, detail=str(exc))
+                record_failure(
+                    store, run_id=run_id, meeting_no=meeting.meeting_no,
+                    stop_reason=stop,
+                    detail=str(exc), seconds=time.monotonic() - started, system=args.system,
+                    raw_output=exc.last_output, trace_path=_trace_path(tracer),
                 )
-        except (ExtractionError, B2Error) as exc:
-            record_failure(
-                store, run_id=run_id, meeting_no=meeting.meeting_no,
-                stop_reason="b2_failed" if isinstance(exc, B2Error) else "extraction_failed",
-                detail=str(exc), seconds=time.monotonic() - started, system=args.system,
-                raw_output=exc.last_output,
+                print(f"error: {exc}", file=sys.stderr)
+                return 1
+            except (RuntimeError, ValueError, OSError) as exc:
+                detail = f"{type(exc).__name__}: {exc}"
+                _end_trace(tracer, stop_reason="error", detail=detail)
+                record_failure(
+                    store, run_id=run_id, meeting_no=meeting.meeting_no, stop_reason="error",
+                    detail=detail, seconds=time.monotonic() - started, system=args.system,
+                    trace_path=_trace_path(tracer),
+                )
+                print(f"error: {exc}", file=sys.stderr)
+                return 2 if isinstance(exc, RuntimeError) else 1
+            if hasattr(client, "usage"):          # real token counts and model time of this meeting's calls
+                run_info["model_usage"] = usage_summary(client.usage[calls_before:])
+            _end_trace(tracer, stop_reason="completed")
+            if tracer is not None:
+                run_info["trace_path"] = str(tracer.path)
+                run_info["trace_format"] = "jsonl"
+            metrics = record_preview(
+                store, preview, run_id=run_id, seconds=time.monotonic() - started, system=args.system, extra=run_info
             )
-            print(f"error: {exc}", file=sys.stderr)
-            return 1
-        except (RuntimeError, ValueError, OSError) as exc:
-            record_failure(
-                store, run_id=run_id, meeting_no=meeting.meeting_no, stop_reason="error",
-                detail=f"{type(exc).__name__}: {exc}", seconds=time.monotonic() - started, system=args.system,
+            _progress(
+                f"db: stored {len(preview.decisions)} cases, {metrics['proposals']} proposals, "
+                f"run record {run_id}"
             )
-            print(f"error: {exc}", file=sys.stderr)
-            return 2 if isinstance(exc, RuntimeError) else 1
-        if hasattr(client, "usage"):          # real token counts and model time of this meeting's calls
-            run_info["model_usage"] = usage_summary(client.usage[calls_before:])
-        metrics = record_preview(
-            store, preview, run_id=run_id, seconds=time.monotonic() - started, system=args.system, extra=run_info
-        )
-        _progress(
-            f"db: stored {len(preview.decisions)} cases, {metrics['proposals']} proposals, "
-            f"run record {run_id}"
-        )
     return _emit(preview, args.out)
 
 
@@ -327,6 +432,43 @@ def _emit(preview: MeetingPreview, out: Path | None) -> int:
 
 def _progress(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
+
+
+def _start_trace(args: argparse.Namespace, *, project_id: str, meeting_no: int, run_id: str) -> LiveTracer | None:
+    path = args.trace
+    if path is None and args.db is not None:
+        path = default_trace_path(args.db, run_id)
+    if path is None:
+        return None
+    tracer = LiveTracer(path, run_id=run_id, project_id=project_id, meeting_no=meeting_no)
+    tracer.emit(
+        "run",
+        "start",
+        system=args.system,
+        project_id=project_id,
+        meeting_no=meeting_no,
+        db=None if args.db is None else str(args.db),
+    )
+    _progress(f"trace: {tracer.path}")
+    return tracer
+
+
+def _end_trace(tracer: LiveTracer | None, *, stop_reason: str, detail: str | None = None) -> None:
+    if tracer is None:
+        return
+    tracer.emit("run", "end", stop_reason=stop_reason, detail=detail)
+
+
+def _trace_path(tracer: LiveTracer | None) -> str | None:
+    return None if tracer is None else str(tracer.path)
+
+
+def _failure_stop(exc: BaseException) -> str:
+    if isinstance(exc, B2Error):
+        return "b2_failed"
+    if isinstance(exc, ExtractionError):
+        return "extraction_failed"
+    return "error"
 
 
 def _proposals(decisions: list[RoutingDecision], agent_decisions: list[AgentDecision]) -> list[ProposedUpdate]:

@@ -10,6 +10,7 @@ and does not write the task list.
 
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,16 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from app.extract.client import LLMClient, OllamaGenerationError, OllamaTimeout
 from app.schemas import ActionType, CandidateChange, EvidenceQuote, MeetingTranscript, TaskRecord
+from app.trace.stages import (
+    input_summary,
+    milliseconds_since,
+    model_of,
+    trace_extract_attempt,
+    trace_extract_failed,
+    trace_extract_result,
+    trace_model_call,
+    calls_so_far,
+)
 
 EXTRACT_ATTEMPTS = 2
 PROMPT_PATH = Path(__file__).resolve().parents[2] / "prompts" / "extract.md"
@@ -157,8 +168,32 @@ def extract_candidates(
     rejection: str | None = None
     last_output = ""
     last_reason = "no response"
+    started = time.monotonic()
+    usage_before = calls_so_far(client)
+    errors: list[str] = []
+    summary = input_summary(meeting, tasks)
+    model = model_of(client)
+    system_name = "prompts/extract.md" if prompt_path is None else Path(prompt_path).name
+
+    def _result(*, attempts: int, candidate_count: int, failed: bool) -> None:
+        tokens = trace_model_call(client, usage_before)
+        trace_extract_result(
+            model=model,
+            system=system_name,
+            candidate_count=candidate_count,
+            attempts=attempts,
+            retries=max(attempts - 1, 0),
+            latency_ms=milliseconds_since(started),
+            prompt_tokens=tokens["prompt_tokens"],
+            output_tokens=tokens["output_tokens"],
+            input_summary=summary,
+            errors=list(errors),
+            failed=failed,
+        )
+
     for attempt in range(1, EXTRACT_ATTEMPTS + 1):
         user = render_user_message(meeting, rejection=rejection, tasks=tasks)
+        trace_extract_attempt(attempt=attempt, model=model, input_summary=summary, system=system_name)
         try:
             last_output = client.complete_json(system=system, user=user, json_schema=schema)
         except OllamaGenerationError as exc:
@@ -166,21 +201,29 @@ def extract_candidates(
             last_output = ""
             last_reason = str(exc)
             rejection = "your previous reply repeated itself and was cut off; reply with one short JSON object"
+            errors.append(last_reason)
+            trace_extract_failed(attempt=attempt, error=last_reason, model=model, system=system_name)
             continue
         except TimeoutError as exc:
             # A second wait would burn the meeting budget. Exit 1 still lets the controller use B1.
             limit = exc.timeout if isinstance(exc, OllamaTimeout) else None
             detail = f" after {limit:g} seconds" if isinstance(limit, (int, float)) else ""
-            raise ExtractionError(
-                f"extraction timed out{detail}",
-                attempts=attempt,
-                last_output="",
-            ) from exc
+            message = f"extraction timed out{detail}"
+            errors.append(message)
+            trace_extract_failed(attempt=attempt, error=message, model=model, system=system_name)
+            _result(attempts=attempt, candidate_count=0, failed=True)
+            raise ExtractionError(message, attempts=attempt, last_output="") from exc
         try:
-            return _parse_output(last_output, meeting)
+            candidates = _parse_output(last_output, meeting)
         except ValueError as exc:
             last_reason = str(exc)
             rejection = last_reason
+            errors.append(last_reason)
+            trace_extract_failed(attempt=attempt, error=last_reason, model=model, system=system_name)
+            continue
+        _result(attempts=attempt, candidate_count=len(candidates), failed=False)
+        return candidates
+    _result(attempts=EXTRACT_ATTEMPTS, candidate_count=0, failed=True)
     raise ExtractionError(
         f"extraction failed after {EXTRACT_ATTEMPTS} attempts: {last_reason}",
         attempts=EXTRACT_ATTEMPTS,

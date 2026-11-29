@@ -62,6 +62,15 @@ uv run python -m app.pipeline samples/demo --meeting 3 --system b2 --db data/dem
 The JSON preview goes to stdout (`--out` also writes it to a file). Progress
 goes to stderr. Nothing is written to the task list by the pipeline.
 
+With `--db`, a live JSONL trace is written next to the database as the run
+happens. `--trace` sets the path. Read it back with:
+
+```bash
+python -m app.trace --db data/demo/run1/memory.sqlite
+```
+
+See [docs/tracing.md](docs/tracing.md).
+
 ## Reviewing and committing
 
 ```bash
@@ -114,3 +123,4 @@ See [docs/evaluation.md](docs/evaluation.md).
 - [docs/baseline_b2.md](docs/baseline_b2.md): baseline B2 (one prompt over the whole history) and `--system b2`
 - [docs/demo_run.md](docs/demo_run.md): results on demo meetings 1–3 and what changed
 - [docs/model_selection.md](docs/model_selection.md): how the models were chosen
+- [docs/tracing.md](docs/tracing.md): live execution traces, the trace viewer, and the no-progress guard

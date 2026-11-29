@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from app.schemas import ActionType, ProposedUpdate, TaskRecord, TaskStatus
 from app.store.store import MemoryStore, StoreError
+from app.trace.stages import trace_commit
 from app.validate.validate import Rule2Settings, ValidationResult, validate_meeting
 
 
@@ -58,6 +59,14 @@ def revalidate(store: MemoryStore, proposal_id: str, settings: Rule2Settings | N
 
 def commit(store: MemoryStore, proposal_id: str, review_id: str, settings: Rule2Settings | None = None) -> TaskRecord:
     """Write the task version for one approved proposal. Raises CommitError and writes nothing if it cannot."""
+    try:
+        return _commit(store, proposal_id, review_id, settings)
+    except CommitError as exc:
+        trace_commit(proposal_id=proposal_id, review_id=review_id, executed=False, error=str(exc))
+        raise
+
+
+def _commit(store: MemoryStore, proposal_id: str, review_id: str, settings: Rule2Settings | None = None) -> TaskRecord:
     review = store.review(review_id)
     if review is None:
         raise CommitError(f"review {review_id} does not exist")
@@ -80,11 +89,20 @@ def commit(store: MemoryStore, proposal_id: str, review_id: str, settings: Rule2
     current = {t.task_id: t for t in store.current_tasks()}.get(proposal.task_id or "")
     row = new_record(proposal, current, team.canonical_member(proposal.fields.owner))
     try:
-        return store.add_task_version(approval_id=review_id, meeting_no=proposal.meeting_no, **row)
+        task = store.add_task_version(approval_id=review_id, meeting_no=proposal.meeting_no, **row)
     except StoreError as exc:  # stale version, approval used twice, ...
         raise CommitError(str(exc)) from exc
     except Exception as exc:  # sqlite3.IntegrityError from the triggers and UNIQUE constraints
         raise CommitError(f"the store refused the version: {exc}") from exc
+    trace_commit(
+        proposal_id=proposal_id,
+        review_id=review_id,
+        executed=True,
+        task_id=task.task_id,
+        version=task.version,
+        task_version=proposal.task_version,
+    )
+    return task
 
 
 def entitled_reviewer(store: MemoryStore, reviewer: str) -> str:
