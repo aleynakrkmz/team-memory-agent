@@ -149,11 +149,15 @@ def record_failure(
     seconds: float,
     system: str = "agent",
     raw_output: str | None = None,
+    trace_path: str | None = None,
 ) -> None:
     """Store a failed run. `raw_output` keeps the model's last rejected reply, if any."""
     metrics: dict[str, Any] = {"system": system, "seconds": round(seconds, 2)}
     if raw_output:
         metrics["last_model_output"] = raw_output
+    if trace_path:
+        metrics["trace_path"] = trace_path
+        metrics["trace_format"] = "jsonl"
     store.add_run_record(
         run_id=run_id,
         meeting_no=meeting_no,

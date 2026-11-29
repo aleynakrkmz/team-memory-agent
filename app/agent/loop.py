@@ -2,8 +2,9 @@
 
 Each step asks the model for one JSON tool call. Read tools go to
 `MemoryReader`. The case ends only on propose_update, abstain, or escalate.
-Running out of steps, running out of time, or repeating invalid JSON becomes
-an automatic escalate. Nothing here writes the task list.
+Running out of steps, running out of time, repeating invalid JSON, or
+repeating a tool call with no progress becomes an automatic escalate.
+Nothing here writes the task list.
 """
 
 import json
@@ -14,6 +15,7 @@ from pathlib import Path
 
 from app.agent.config import AgentConfig, load_agent_config
 from app.agent.memory import MemoryReader
+from app.agent.progress import call_fingerprint, progress_block
 from app.agent.tools import (
     TOOL_JSON_SCHEMA,
     CaseContext,
@@ -36,6 +38,8 @@ from app.schemas import (
     TaskRecord,
     TeamProfile,
 )
+from app.trace.recorder import current_tracer, summarize, token_usage, usage_len
+from app.trace.stages import proposal_brief
 
 PROMPT_PATH = Path(__file__).resolve().parents[2] / "prompts" / "agent.md"
 TRANSCRIPT_START = "<<<TRANSCRIPT>>>"
@@ -88,6 +92,7 @@ def run_case(
         team=team,
         reader=reader,
     )
+    case_index = decision.candidate_index
     while True:
         if len(steps) >= config.max_steps:
             return _finish(
@@ -115,6 +120,8 @@ def run_case(
         remaining = config.time_budget_seconds - elapsed
         _progress(f"agent case {case_number}/{case_count} step {len(steps) + 1}...")
         user = render_user_message(context, steps, config, rejection=rejection)
+        call_started = clock()
+        usage_before = usage_len(client)
         try:
             raw = client.complete_json(
                 system=system,
@@ -131,15 +138,13 @@ def run_case(
             else:
                 limit = exc.timeout if isinstance(exc, OllamaTimeout) else remaining
                 note = f"model call timed out after {float(limit):g} seconds"
-            steps.append(
-                _step(
-                    len(steps) + 1,
-                    tool=None,
-                    arguments={},
-                    valid=False,
-                    observation=note,
-                    raw_output="",
-                )
+            _push(
+                steps,
+                _step(len(steps) + 1, tool=None, arguments={}, valid=False, observation=note, raw_output=""),
+                candidate_index=case_index,
+                latency_ms=_latency_ms(clock, call_started),
+                tokens=token_usage(client, usage_before),
+                executed=False,
             )
             if invalid_streak >= config.max_invalid_outputs or _over_budget(clock, started, config):
                 return _finish(
@@ -154,8 +159,11 @@ def run_case(
                 )
             rejection = note
             continue
+        latency_ms = _latency_ms(clock, call_started)
+        tokens = token_usage(client, usage_before)
         if _over_budget(clock, started, config):
-            steps.append(
+            _push(
+                steps,
                 _step(
                     len(steps) + 1,
                     tool=None,
@@ -163,7 +171,11 @@ def run_case(
                     valid=False,
                     observation="time budget exhausted before this reply could be applied",
                     raw_output=raw,
-                )
+                ),
+                candidate_index=case_index,
+                latency_ms=latency_ms,
+                tokens=tokens,
+                executed=False,
             )
             return _finish(
                 decision=decision,
@@ -179,15 +191,13 @@ def run_case(
             name, parsed, arguments = parse_tool_call(raw)
         except ValueError as exc:
             invalid_streak += 1
-            steps.append(
-                _step(
-                    len(steps) + 1,
-                    tool=None,
-                    arguments={},
-                    valid=False,
-                    observation=str(exc),
-                    raw_output=raw,
-                )
+            _push(
+                steps,
+                _step(len(steps) + 1, tool=None, arguments={}, valid=False, observation=str(exc), raw_output=raw),
+                candidate_index=case_index,
+                latency_ms=latency_ms,
+                tokens=tokens,
+                executed=False,
             )
             if invalid_streak >= config.max_invalid_outputs:
                 return _finish(
@@ -204,6 +214,32 @@ def run_case(
             continue
         invalid_streak = 0
         rejection = None
+        blocked = progress_block(_executed_fingerprints(steps), call_fingerprint(name, arguments))
+        if blocked is not None:
+            if blocked.kind == "identical":
+                reason = f"no_progress: repeated {name} with identical arguments"
+                observation = f"no_progress: identical {name} call was not executed"
+            else:
+                reason = f"no_progress: repeating tool-call cycle involving {name}"
+                observation = "no_progress: repeating cycle was not executed"
+            _push(
+                steps,
+                _step(len(steps) + 1, tool=name, arguments=arguments, valid=True, observation=observation, raw_output=raw),
+                candidate_index=case_index,
+                latency_ms=latency_ms,
+                tokens=tokens,
+                executed=False,
+            )
+            return _finish(
+                decision=decision,
+                outcome=AgentOutcome.escalate,
+                proposal=None,
+                reason=reason,
+                automatic=True,
+                steps=steps,
+                started=started,
+                clock=clock,
+            )
         try:
             outcome = run_tool(
                 name,
@@ -213,18 +249,17 @@ def run_case(
                 default_max_results=config.search_max_results,
             )
         except ToolError as exc:
-            steps.append(
-                _step(
-                    len(steps) + 1,
-                    tool=name,
-                    arguments=arguments,
-                    valid=True,
-                    observation=str(exc),
-                    raw_output=raw,
-                )
+            _push(
+                steps,
+                _step(len(steps) + 1, tool=name, arguments=arguments, valid=True, observation=str(exc), raw_output=raw),
+                candidate_index=case_index,
+                latency_ms=latency_ms,
+                tokens=tokens,
+                executed=True,
             )
             continue
-        steps.append(
+        _push(
+            steps,
             _step(
                 len(steps) + 1,
                 tool=name,
@@ -232,7 +267,11 @@ def run_case(
                 valid=True,
                 observation=outcome.observation,
                 raw_output=raw,
-            )
+            ),
+            candidate_index=case_index,
+            latency_ms=latency_ms,
+            tokens=tokens,
+            executed=True,
         )
         if outcome.terminal is not None:
             return _finish(
@@ -402,7 +441,7 @@ def _finish(
         reason=reason,
         elapsed_seconds=elapsed,
     )
-    return AgentDecision(
+    result = AgentDecision(
         candidate_index=decision.candidate_index,
         outcome=outcome,
         proposal=proposal,
@@ -410,6 +449,81 @@ def _finish(
         trace=trace,
         automatic=automatic,
     )
+    tracer = current_tracer()
+    if tracer is not None:
+        tracer.emit(
+            "agent",
+            "outcome",
+            candidate_index=decision.candidate_index,
+            outcome=outcome.value,
+            reason=reason,
+            stop_reason=_classify_stop(reason, automatic, outcome),
+            automatic=automatic,
+            elapsed_seconds=elapsed,
+            proposal=proposal_brief(proposal),
+        )
+    return result
+
+
+def _push(
+    steps: list[AgentStep],
+    step: AgentStep,
+    *,
+    candidate_index: int,
+    latency_ms: float,
+    tokens: dict,
+    executed: bool,
+) -> AgentStep:
+    steps.append(step)
+    tracer = current_tracer()
+    if tracer is None:
+        return step
+    tracer.emit(
+        "agent",
+        "step",
+        candidate_index=candidate_index,
+        step=step.step,
+        tool=step.tool,
+        arguments=step.arguments,
+        valid=step.valid,
+        executed=executed,
+        observation_summary=summarize(step.observation),
+        latency_ms=latency_ms,
+        prompt_tokens=tokens.get("prompt_tokens"),
+        output_tokens=tokens.get("output_tokens"),
+    )
+    return step
+
+
+def _executed_fingerprints(steps: list[AgentStep]) -> list[str]:
+    """Fingerprints of tool calls that actually ran.
+
+    A no-progress stop is recorded as a step so the trace shows the repeat,
+    but that call was not executed and does not count as progress.
+    """
+    fingerprints = []
+    for step in steps:
+        if not step.valid or not step.tool or step.observation.startswith("no_progress"):
+            continue
+        fingerprints.append(call_fingerprint(step.tool, step.arguments))
+    return fingerprints
+
+
+def _classify_stop(reason: str | None, automatic: bool, outcome: AgentOutcome) -> str:
+    text = reason or ""
+    if text.startswith("no_progress"):
+        return "no_progress"
+    if automatic and "budget" in text:
+        return "budget_exhausted"
+    if automatic and "invalid" in text:
+        return "invalid_output"
+    if automatic:
+        return "escalated"
+    return outcome.value
+
+
+def _latency_ms(clock: Callable[[], float], started: float) -> float:
+    return round(max(0.0, (clock() - started) * 1000), 3)
 
 
 def _step(
