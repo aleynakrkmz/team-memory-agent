@@ -97,7 +97,9 @@ optimistic. It is frozen before the test set is generated; the number that count
 
 7 projects, 35 meetings, 134 expected changes; carry-forward; qwen3:8b (digest 500a1f067a9f), temperature 0,
 thinking off, on a Colab T4. All three agent repeats ran on the same code (commit `c3ea10b`, no uncommitted changes),
-with the same prompts and config hashes. Micro F1 over all projects is computed per repeat, then reported as mean and
+with the same prompts and config hashes. B2's repeat 1 ran on 27 November on the same B1/B2 code before it was merged
+(commit `011dfee` plus the then-open #14 and #17, recorded as uncommitted changes; same prompts and config hashes);
+repeats 2 and 3 ran on `c3ea10b`. Micro F1 over all projects is computed per repeat, then reported as mean and
 range (`compare.py --repeats`).
 
 | Configuration | Repeats | Precision mean (min-max) | Recall mean (min-max) | F1 mean (min-max) | TP/FP/FN per repeat |
