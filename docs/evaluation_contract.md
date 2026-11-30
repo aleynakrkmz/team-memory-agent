@@ -24,12 +24,12 @@ planned").
 |---|---|---|
 | Development set: 6-7 projects from model A | Done: 7 projects x 5 meetings, mistral-nemo:12b, checked by llama3.1:8b; manifest with SHA-256 | `datagen/generate.py`, `docs/data_generation.md` |
 | Answer-key check before freezing | Automatic checks (i)-(iv) done; manual read of all 35 meetings found about 5 doubtful key items (4%); the owner hint is added to the generator prompt for the next sets | `docs/data_generation.md` |
-| Change F1, both modes | Carry-forward: done for agent, B1, B2. **Reset-to-gold: not yet run** | `eval/harness.py`, `docs/evaluation.md` |
+| Change F1, both modes | Done for agent, B1 and B2 in both modes, three repeats each (reset-to-gold run on 30 November with the code of the carry-forward runs) | `docs/evaluation.md` |
 | Task-state accuracy (carry-forward) | Computed in every carry-forward run | `scores.json` |
 | Workload accuracy | **Not measured yet** | - |
 | Unsupported-update rate | Automatic proxy in every run; **30-proposal hand check prepared, not done** | `eval/unsupported_check.py` |
 | Clarification measures (asking precision and recall, resolution rate, questions per meeting) | Questions per meeting recorded; **the other three not computed yet** | - |
-| Three runs for agent and B2, one for B1 | Done in carry-forward mode: agent F1 0.592 (0.579-0.599), B1 0.607, B2 0.412 (0.408-0.421). **Reset-to-gold not repeated** | `docs/evaluation.md` |
+| Three runs for agent and B2, one for B1 | Done in both modes. Carry-forward: agent 0.592 (0.579-0.599), B1 0.607, B2 0.412 (0.408-0.421). Reset-to-gold: agent 0.670, B1 0.701, B2 0.580 (identical in all three repeats) | `docs/evaluation.md` |
 | Mean and range across projects | Micro F1 over all projects reported; **per-project mean and range to add** | `eval/compare.py` |
 | Ablations A1-A3 (reset-to-gold, 3 runs) | **Not in the harness yet** | - |
 | BM25 vs. nomic-embed-text (development only) | **Not run** | - |

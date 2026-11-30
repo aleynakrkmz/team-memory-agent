@@ -131,6 +131,31 @@ x 5 meetings x 3 repeats):
   extraction failed and the B1 rules took over, the failed extraction calls are not in the counts, so the agent's
   calls and tokens per meeting are slightly underestimated.
 
+## Results on dev set v1: reset-to-gold, three repeats
+
+Same data, model, settings and code (commit `c3ea10b`) as the carry-forward repeats; every meeting starts from the
+correct task list of the meeting before, so mistakes do not carry over (design §6.3, answering review comment C5).
+
+| Configuration | Repeats | Precision | Recall | F1 (min-max) | TP/FP/FN per repeat | Calls / meeting | Tokens / meeting | Seconds / meeting | Failed meetings |
+|---|---|---|---|---|---|---|---|---|---|
+| agent | 3 | 0.851 | 0.552 | **0.670** (0.670-0.670) | 74/13/60 (all three) | 7.9 | 12,665 | 50.3 | 0 / 105 |
+| B1 | 3 | 0.752 | 0.657 | **0.701** | 88/29/46 (all three) | 0 | 0 | 0.3 | 0 / 105 |
+| B2 | 3 | 0.822 | 0.448 | **0.580** (0.580-0.580) | 60/13/74 (all three) | 1.0 | 2,479 | 20.9 | 0 / 105 |
+
+What carried-forward errors cost (F1, carry-forward mean → reset-to-gold):
+
+| Configuration | Carry-forward | Reset-to-gold | Difference |
+|---|---|---|---|
+| agent | 0.592 | 0.670 | +0.078 |
+| B1 | 0.607 | 0.701 | +0.094 |
+| B2 | 0.412 | 0.580 | +0.168 |
+
+- The order is the same in both modes: B1 ahead of the agent, B2 last.
+- B2 loses the most to carried-forward errors: it must pick task ids itself from a list that its own earlier
+  mistakes have changed.
+- In reset-to-gold mode the three repeats gave identical answers for every system; the run-to-run differences seen
+  in carry-forward mode come from diverging task lists, not from the first meeting of a project.
+
 ## Model usage (real counts)
 
 The Ollama client keeps the token counts and times Ollama returns with every reply (`prompt_eval_count`,
@@ -176,7 +201,6 @@ downloads a CSV; `--score` prints the rates with their denominator.
 ## Limits of these numbers
 
 - Development data only, and B1's rules were written on it; the comparison that counts is on the test set.
-- Three repeats in carry-forward mode; reset-to-gold has not been repeated.
 - The simulated reviewer approves everything validation passes and answers every question at once and correctly.
 - The two sample projects are small (3 meetings, 11 changes each) and hand-written; they are not the evaluation set.
 - The ablations A1–A3 are not in the harness yet.
