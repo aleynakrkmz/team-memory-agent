@@ -184,3 +184,45 @@ def test_repeats_are_summarised_as_mean_and_range(tmp_path):
     assert len(table) == 1 and table[0]["repeats"] == 2
     f1 = table[0]["f1 mean (min-max)"]
     assert f1.split()[0] == f1.split("(")[1].split("-")[0]       # B1 is deterministic: mean = min
+
+
+def test_pass_table_has_success_cost_latency_and_failures(tmp_path):
+    from app.extract.client import OllamaClient
+    from eval.compare import pass_table
+
+    def chat(**payload):
+        return {"message": {"content": json.dumps({"changes": [], "unclear": []})},
+                "prompt_eval_count": 900, "eval_count": 40, "total_duration": 2_500_000_000, "load_duration": 0}
+
+    for k in (1, 2):
+        run_trial(DEMO, "b1", "carry", out_root=tmp_path / f"rep{k}", say=lambda _: None)
+    run_trial(DEMO, "b2", "carry", out_root=tmp_path / "rep1", client=OllamaClient("qwen3:8b", chat=chat), say=lambda _: None)
+    table = {r["configuration"]: r for r in pass_table([tmp_path / "rep1", tmp_path / "rep2"])}
+
+    b1 = table["b1"]
+    assert b1["projects x repeats"] == 2 and b1["meetings"] == 6
+    k, n = (int(x) for x in b1["success k / n"].split(" / "))
+    assert n == 2 * 11 and 0 < k <= n                       # every expected change of both repeats is in n
+    assert b1["model calls / meeting"] == 0 and b1["failed meetings"] == "0 / 6"
+
+    b2 = table["b2"]
+    assert b2["execution"] == "mock" and b2["success k / n"] == "0 / 11"
+    assert b2["model calls / meeting"] == 1 and b2["tokens / meeting"] == 940
+    assert isinstance(b2["seconds / meeting"], float)
+
+
+def test_a_failed_meeting_stays_in_the_denominator(tmp_path):
+    from eval.compare import pass_table
+
+    out = run_trial(DEMO, "b2", "carry", out_root=tmp_path, client=FakeLLM(["x", "y"] * 3), say=lambda _: None)
+    (row,) = pass_table([out])
+    assert row["failed meetings"] == "3 / 3" and row["success k / n"] == "0 / 11"
+
+
+def test_counts_that_were_not_recorded_are_not_measured_not_zero(tmp_path):
+    from eval.compare import pass_table
+
+    out = run_trial(DEMO, "b2", "carry", out_root=tmp_path, client=FakeLLM([json.dumps({"changes": [], "unclear": []})] * 3),
+                    say=lambda _: None)
+    (row,) = pass_table([out])
+    assert row["model calls / meeting"] == "not measured" and row["tokens / meeting"] == "not measured"
