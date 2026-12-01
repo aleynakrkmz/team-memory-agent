@@ -96,22 +96,65 @@ optimistic. It is frozen before the test set is generated; the number that count
 ## Results on dev set v1: three repeats
 
 7 projects, 35 meetings, 134 expected changes; carry-forward; qwen3:8b (digest 500a1f067a9f), temperature 0,
-thinking off, on a Colab T4. Micro F1 over all projects is computed per repeat, then reported as mean and range
-(`compare.py --repeats`).
+thinking off, on a Colab T4. All three agent repeats ran on the same code (commit `c3ea10b`, no uncommitted changes),
+with the same prompts and config hashes. B2's repeat 1 ran on 27 November on the same B1/B2 code before it was merged
+(commit `011dfee` plus the then-open #14 and #17, recorded as uncommitted changes; same prompts and config hashes);
+repeats 2 and 3 ran on `c3ea10b`. Micro F1 over all projects is computed per repeat, then reported as mean and
+range (`compare.py --repeats`).
 
 | Configuration | Repeats | Precision mean (min-max) | Recall mean (min-max) | F1 mean (min-max) | TP/FP/FN per repeat |
 |---|---|---|---|---|---|
-| agent | 3 | 0.811 (0.736-0.849) | 0.468 (0.463-0.478) | **0.592** (0.579-0.599) | 62/11/72, 62/11/72, 64/23/70 |
+| agent | 3 | 0.795 (0.736-0.849) | 0.473 (0.463-0.478) | **0.592** (0.579-0.599) | 64/16/70, 62/11/72, 64/23/70 |
 | B1 | 3 | 0.664 | 0.560 | **0.607** | 75/38/59 (all three) |
 | B2 | 3 | 0.680 (0.672-0.684) | 0.296 (0.291-0.306) | **0.412** (0.408-0.421) | 41/20/93, 39/18/95, 39/18/95 |
 
-- Temperature 0 is not fully deterministic on the GPU: the agent gave the same answers in two repeats and different
-  ones in three projects of the third; B2 differed in one repeat. B1 has no model and repeats exactly.
+First evaluation pass (`compare.py --pass-table`; one item is one meeting; 105 meetings per configuration = 7 projects
+x 5 meetings x 3 repeats):
+
+| Configuration | Success k / n | Model calls / meeting | Tokens / meeting | Seconds / meeting | Failed meetings | Extraction fallbacks | Stopped agent cases |
+|---|---|---|---|---|---|---|---|
+| agent | 190 / 402 | 7.9 | 11,944 | 47.5 | 0 / 105 | 9 | 84 |
+| B1 | 225 / 402 | 0 | 0 | 0.1 | 0 / 105 | 0 | 0 |
+| B2 | 119 / 402 | 1.0 | 2,400 | 19.8 | 0 / 105 | 0 | 0 |
+
+- **Repeat 1 of the agent was run again.** The first agent run of repeat 1 (27 November) was made before the Ollama
+  token counts were recorded, so it had no cost figures. It was rerun on 30 November with the code of repeats 2 and 3
+  (commit `c3ea10b`). The first run scored 62/11/72 (F1 0.599); the rerun scored 64/16/70 (F1 0.598). The tables use
+  the rerun. A first rerun attempt on mixed code (an old code archive unpacked over a newer checkout; its run record
+  shows commit `26831f3` with uncommitted changes) was discarded for that reason, not for its score.
+- Temperature 0 is not fully deterministic on the GPU: agent repeats differ by a few changes per project; B2 differed
+  in one repeat. B1 has no model and repeats exactly.
 - The agent and B1 are level: B1's F1 is 0.008 above the agent's best repeat. B2 is clearly lower in every repeat.
 - The agent is more precise than both baselines and finds fewer changes; most of its misses are changes to existing
   tasks, where its hard-case proposals had no task id and were refused (first run: 137 of 156 `propose_update` calls).
-- Repeat 1 ran before `prompts/b2.md` was added, so its prompts hash differs; the agent's prompts and config are the
-  same in all three repeats.
+- Cost per meeting is within the contract's budget (25 calls, 40,000 tokens, 5 minutes). In the 9 meetings where
+  extraction failed and the B1 rules took over, the failed extraction calls are not in the counts, so the agent's
+  calls and tokens per meeting are slightly underestimated.
+
+## Results on dev set v1: reset-to-gold, three repeats
+
+Same data, model, settings and code (commit `c3ea10b`) as the carry-forward repeats; every meeting starts from the
+correct task list of the meeting before, so mistakes do not carry over (design §6.3, answering review comment C5).
+
+| Configuration | Repeats | Precision | Recall | F1 (min-max) | TP/FP/FN per repeat | Calls / meeting | Tokens / meeting | Seconds / meeting | Failed meetings |
+|---|---|---|---|---|---|---|---|---|---|
+| agent | 3 | 0.851 | 0.552 | **0.670** (0.670-0.670) | 74/13/60 (all three) | 7.9 | 12,665 | 50.3 | 0 / 105 |
+| B1 | 3 | 0.752 | 0.657 | **0.701** | 88/29/46 (all three) | 0 | 0 | 0.3 | 0 / 105 |
+| B2 | 3 | 0.822 | 0.448 | **0.580** (0.580-0.580) | 60/13/74 (all three) | 1.0 | 2,479 | 20.9 | 0 / 105 |
+
+What carried-forward errors cost (F1, carry-forward mean → reset-to-gold):
+
+| Configuration | Carry-forward | Reset-to-gold | Difference |
+|---|---|---|---|
+| agent | 0.592 | 0.670 | +0.078 |
+| B1 | 0.607 | 0.701 | +0.094 |
+| B2 | 0.412 | 0.580 | +0.168 |
+
+- The order is the same in both modes: B1 ahead of the agent, B2 last.
+- B2 loses the most to carried-forward errors: it must pick task ids itself from a list that its own earlier
+  mistakes have changed.
+- In reset-to-gold mode the three repeats gave identical answers for every system; the run-to-run differences seen
+  in carry-forward mode come from diverging task lists, not from the first meeting of a project.
 
 ## Model usage (real counts)
 
@@ -158,7 +201,6 @@ downloads a CSV; `--score` prints the rates with their denominator.
 ## Limits of these numbers
 
 - Development data only, and B1's rules were written on it; the comparison that counts is on the test set.
-- Three repeats in carry-forward mode; reset-to-gold has not been repeated.
 - The simulated reviewer approves everything validation passes and answers every question at once and correctly.
 - The two sample projects are small (3 meetings, 11 changes each) and hand-written; they are not the evaluation set.
 - The ablations A1–A3 are not in the harness yet.
