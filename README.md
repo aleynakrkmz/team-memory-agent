@@ -41,6 +41,48 @@ cp .env.example .env
 uv run pytest
 ```
 
+## Running on Google Colab
+
+The free Colab GPU (T4) is enough for every model the project uses. Paste each block into its own cell and run
+them in order (*Runtime -> Change runtime type -> T4 GPU* first). B1 needs no model and runs on any machine.
+
+```bash
+# 1. Code and environment
+!git clone -q https://github.com/aleynakrkmz/team-memory-agent
+%cd team-memory-agent
+!pip -q install uv && uv sync --quiet && uv run pytest -q | tail -1
+
+# 2. Baseline B1 on a sample project (no model, a few seconds)
+!uv run python eval/harness.py samples/demo --config b1 --mode carry
+```
+
+```bash
+# 3. Ollama and the agent's model (about 5 minutes the first time); the installer needs zstd
+!apt-get -qq update > /dev/null && apt-get -qq install -y zstd pciutils > /dev/null
+!curl -fsSL https://ollama.com/install.sh | sh > /dev/null
+```
+
+```python
+# 4. Start the Ollama server in the background (a Python cell, so it keeps running), then pull the model
+import subprocess, time
+subprocess.Popen(["ollama", "serve"], stdin=subprocess.DEVNULL, stdout=open("/content/ollama.log", "a"),
+                 stderr=subprocess.STDOUT, start_new_session=True)
+time.sleep(5)
+!ollama pull qwen3:8b
+```
+
+```bash
+# 5. The agent and B2, live, then one table for every run
+!uv run python eval/harness.py samples/demo --config agent --mode carry
+!uv run python eval/harness.py samples/demo --config b2 --mode carry
+!uv run python eval/compare.py runs/eval/*
+```
+
+Each run writes `runs/eval/<run>/` with `report.md`, `scores.json` and `run_record.json` (model, version, prompts
+and data hashes). To generate a data set, also pull `mistral-nemo:12b` and `llama3.1:8b` and run
+`datagen/generate.py` as in [Generating the data sets](#generating-the-data-sets); a generated project folder is passed
+to `eval/harness.py` the same way as `samples/demo`.
+
 ## Running the pipeline
 
 Needs Ollama running with `qwen3:8b` (`ollama pull qwen3:8b`).
