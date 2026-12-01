@@ -15,10 +15,11 @@ are stored. `--tasks` with `--db` seeds an empty task list.
     uv run python -m app.pipeline samples/demo --meeting 3 --tasks tasks.json
     uv run python -m app.pipeline samples/demo --meeting 3 --db data/demo/run1/memory.sqlite
 
-`--system b1` runs baseline B1 instead: fixed rules find the candidates
-(`app/baseline/b1.py`, no LLM), match and route are the same, and hard cases
-get no proposal because B1 has no agent. Output and storage are the same, so
-the agent and B1 can be compared run for run.
+`--system b1` runs baseline B1 instead (`eval/b1.py`, the same B1 the
+evaluation harness scores): fixed rules read the meeting as a conversation, no
+LLM; match and route are the same; B1 has no agent, so a hard case gets a
+proposal on the top BM25 task only when the task was merely unclear. Output
+and storage are the same, so the agent and B1 can be compared run for run.
 
     uv run python -m app.pipeline samples/demo --meeting 3 --system b1 --db data/demo/b1/memory.sqlite
 
@@ -49,7 +50,7 @@ from pydantic import TypeAdapter
 
 from app.agent import DemoMemory, MemoryReader, resolve_hard_cases
 from app.agent.memory import SimulatedClarification, clarifications_from_file
-from app.baseline import B2Error, extract_b1, run_b2
+from app.baseline import B2Error, run_b2
 from app.extract import ExtractionError, LLMClient, extract_candidates, ollama_client_from_env
 from app.extract.client import usage_summary
 from app.match import match_candidates
@@ -86,6 +87,7 @@ from app.trace.stages import (
     trace_validation,
 )
 from app.transcript import find_agent_inputs, load_meeting
+from eval.b1 import run_b1
 
 _TASKS = TypeAdapter(list[TaskRecord])
 SYSTEMS = ("agent", "b1", "b2")
@@ -171,13 +173,14 @@ def run_meeting(
         trace_validation(meeting, team, tasks, preview.proposals)
         return preview
     if system == "b1":
+        # The one B1 (eval/b1.py): the same rules, match, route and hard-case handling the harness scores.
         _progress("extract (B1 rules)...")
         started_at = time.monotonic()
-        candidates = extract_b1(meeting, tasks, team)
+        preview = run_b1(meeting, tasks, team)
         trace_extract_result(
             model=None,
-            system="app/baseline/b1.py",
-            candidate_count=len(candidates),
+            system="eval/b1.py",
+            candidate_count=len(preview.candidates),
             attempts=1,
             retries=0,
             latency_ms=elapsed_ms(started_at),
@@ -187,6 +190,11 @@ def run_meeting(
             errors=[],
             failed=False,
         )
+        trace_matches(preview.matches)
+        trace_routes(preview.decisions)
+        trace_skipped("agent", "b1 has no agent")
+        trace_validation(meeting, team, tasks, preview.proposals)
+        return preview
     else:
         if client is None:
             raise RuntimeError("the agent system needs a model client")
