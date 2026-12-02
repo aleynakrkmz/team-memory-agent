@@ -124,12 +124,50 @@ x 5 meetings x 3 repeats):
   shows commit `26831f3` with uncommitted changes) was discarded for that reason, not for its score.
 - Temperature 0 is not fully deterministic on the GPU: agent repeats differ by a few changes per project; B2 differed
   in one repeat. B1 has no model and repeats exactly.
-- The agent and B1 are level: B1's F1 is 0.008 above the agent's best repeat. B2 is clearly lower in every repeat.
+- B1 scores slightly higher than the agent: its F1 is 0.008 above the agent's best repeat, with no model calls.
+  Three repeats are too few to call the difference significant either way. B2 is clearly lower in every repeat.
 - The agent is more precise than both baselines and finds fewer changes; most of its misses are changes to existing
   tasks, where its hard-case proposals had no task id and were refused (first run: 137 of 156 `propose_update` calls).
-- Cost per meeting is within the contract's budget (25 calls, 40,000 tokens, 5 minutes). In the 9 meetings where
-  extraction failed and the B1 rules took over, the failed extraction calls are not in the counts, so the agent's
-  calls and tokens per meeting are slightly underestimated.
+- **The agent's calls and tokens per meeting in this table are too low.** In the 9 meetings where extraction failed
+  and the B1 rules took over, no model usage was recorded, and `compare.py` averages over all 105 meetings, so
+  those 9 count as 0. The contract says a count not measured is "not measured", never 0. Over the 96 meetings with
+  a record, the agent makes **8.6 calls and 13,063 tokens per meeting**; usage in the other 9 is not measured. The
+  seconds column is wall-clock time and is measured in all 105 meetings. See "Further measures" below.
+
+## Further measures on dev set v1 (carry-forward, three repeats)
+
+Computed from the same `scores.json` files as the tables above; no new runs. Mean over the three repeats, range
+across repeats.
+
+| Configuration | Task-state accuracy | Unsupported-update rate (automatic proxy) | Clarification questions |
+|---|---|---|---|
+| agent | 0.533 (0.522-0.553) | 0.110 (0.055-0.138) | 18 in total (4, 7, 7 per repeat), 0.17 per meeting |
+| B1 | 0.757 (all three) | 0.257 (all three) | none (B1 does not ask) |
+| B2 | 0.389 (0.367-0.399) | 0.062 (0.053-0.082) | none (B2 does not ask) |
+
+- **Task-state accuracy** (`task_state.accuracy`): after each meeting, the share of correct (task, field) pairs;
+  mean over the 35 meetings of a repeat. B1 keeps a more correct task list than the agent, which the F1 table does
+  not show.
+- **Unsupported proxy** (`unsupported_rate_proxy`): the share of scored proposals that cite no line the key lists
+  for their event, pooled over the projects of a repeat. The 30-proposal manual check is prepared and not done yet.
+- **Clarification**: only the number of questions is recorded. Asking precision, asking recall and resolution rate
+  are not measured.
+- **Cases**: a case is one candidate change found in a meeting. The agent had 393 over the three repeats; 84 (21%)
+  ended as stopped (the agent loop hit its step or time limit, or the proposal became stale) and count as missed.
+
+Resource budget per meeting (contract: 25 calls, 40,000 tokens, 5 minutes; B2: 2 calls, 30,000 tokens, 5 minutes):
+
+| Configuration | Largest meeting: calls / tokens / seconds | Meetings over budget |
+|---|---|---|
+| agent (carry-forward) | 37 / 60,955 / 148.4 | 3 of 105: dev04 meeting 3 in every repeat (calls and tokens) |
+| agent (reset-to-gold) | 37 / 58,592 / 163.9 | 3 of 105: dev04 meeting 3 in every repeat (calls and tokens) |
+| B1 | 0 / 0 / 0.4 | 0 |
+| B2 (carry-forward) | 1 / 3,634 / 171.9 | 0 |
+| B2 (reset-to-gold) | 1 / 3,849 / 60.1 | 0 |
+
+The agent's limits in `config/agent.json` apply per hard case (6 steps, 300 seconds), not per meeting, so nothing
+stops a meeting with many hard cases from going over the per-meeting budget. Either a per-meeting cap is added
+before the freeze or the budget departure is reported.
 
 ## Results on dev set v1: reset-to-gold, three repeats
 
@@ -151,8 +189,10 @@ What carried-forward errors cost (F1, carry-forward mean → reset-to-gold):
 | B2 | 0.412 | 0.580 | +0.168 |
 
 - The order is the same in both modes: B1 ahead of the agent, B2 last.
-- B2 loses the most to carried-forward errors: it must pick task ids itself from a list that its own earlier
-  mistakes have changed.
+- Carried-forward errors hurt B2 the most: it must pick task ids itself from a list that its own earlier mistakes
+  have changed. Most of its gap to the other two remains without them.
+- The agent's calls and tokens per meeting in this table also count 6 fallback meetings without a usage record as 0;
+  over the 99 meetings with a record they are 8.4 calls and 13,433 tokens.
 - In reset-to-gold mode the three repeats gave identical answers for every system; the run-to-run differences seen
   in carry-forward mode come from diverging task lists, not from the first meeting of a project.
 
