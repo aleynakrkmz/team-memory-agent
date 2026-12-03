@@ -23,7 +23,7 @@ planned").
 | Planned | Status | Where |
 |---|---|---|
 | Development set: 6-7 projects from model A | Done: 7 projects x 5 meetings, mistral-nemo:12b, checked by llama3.1:8b; manifest with SHA-256 | `datagen/generate.py`, `docs/data_generation.md` |
-| Answer-key check before freezing | Automatic checks (i)-(iv) done; manual read of all 35 meetings found about 5 doubtful key items (4%); the owner hint is added to the generator prompt for the next sets | `docs/data_generation.md` |
+| Answer-key check before freezing | Automatic checks (i)-(iv) done; a read of all 35 meetings flagged 5 doubtful key items (4%); the WS3 lead checked the 5 by hand on 1 December 2026 and found them correct, so the key was not changed; the owner hint is added to the generator prompt for the next sets | `docs/data_generation.md` |
 | Change F1, both modes | Done for agent, B1 and B2 in both modes, three repeats each (reset-to-gold run on 30 November with the code of the carry-forward runs) | `docs/evaluation.md` |
 | Task-state accuracy (carry-forward) | Computed in every carry-forward run | `scores.json` |
 | Workload accuracy | **Not measured yet** | - |
