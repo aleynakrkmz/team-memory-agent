@@ -23,11 +23,11 @@ planned").
 | Planned | Status | Where |
 |---|---|---|
 | Development set: 6-7 projects from model A | Done: 7 projects x 5 meetings, mistral-nemo:12b, checked by llama3.1:8b; manifest with SHA-256 | `datagen/generate.py`, `docs/data_generation.md` |
-| Answer-key check before freezing | Automatic checks (i)-(iv) done; manual read of all 35 meetings found about 5 doubtful key items (4%); the owner hint is added to the generator prompt for the next sets | `docs/data_generation.md` |
+| Answer-key check before freezing | Automatic checks (i)-(iv) done; a read of all 35 meetings flagged 5 doubtful key items (4%); the WS3 lead checked the 5 by hand on 3 December 2026: 2 are correct and 3 are changes missing from the key (dev03 meeting 4 E12: a new due date; dev04 meeting 3 E10: an assignment to Burak; dev04 meeting 3 E11: a hand-over to Ece), 2% of 134; the key was not changed; the owner hint is added to the generator prompt for the next sets | `docs/data_generation.md` |
 | Change F1, both modes | Done for agent, B1 and B2 in both modes, three repeats each (reset-to-gold run on 30 November with the code of the carry-forward runs) | `docs/evaluation.md` |
 | Task-state accuracy (carry-forward) | Computed in every carry-forward run | `scores.json` |
 | Workload accuracy | **Not measured yet** | - |
-| Unsupported-update rate | Automatic proxy in every run; **30-proposal hand check prepared, not done** | `eval/unsupported_check.py` |
+| Unsupported-update rate | Automatic proxy in every run; 30-proposal hand check done on 3 December 2026 by the WS3 lead: 30 of 30 supported (agent, repeat 1 first run; `docs/unsupported_check_dev_v1.csv`) | `eval/unsupported_check.py` |
 | Clarification measures (asking precision and recall, resolution rate, questions per meeting) | Questions per meeting recorded; **the other three not computed yet** | - |
 | Three runs for agent and B2, one for B1 | Done in both modes. Carry-forward: agent 0.592 (0.579-0.599), B1 0.607, B2 0.412 (0.408-0.421). Reset-to-gold: agent 0.670, B1 0.701, B2 0.580 (identical in all three repeats) | `docs/evaluation.md` |
 | Mean and range across projects | Micro F1 over all projects reported; **per-project mean and range to add** | `eval/compare.py` |
