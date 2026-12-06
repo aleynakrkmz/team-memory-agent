@@ -233,9 +233,10 @@ def run_tool(
 
 
 def _propose(parsed: ProposeCall, ctx: CaseContext, prior_steps: list[AgentStep]) -> ToolOutcome:
-    if parsed.action != ctx.candidate.action:
+    if parsed.action != ctx.candidate.action and not _new_task_allowed(parsed, ctx):
         raise ToolError(
-            f"action must stay {ctx.candidate.action.value}; this case was routed for that action"
+            f"action must stay {ctx.candidate.action.value}; this case was routed for that action. "
+            "Only if the task is on no list at all may it become create."
         )
     lines = _evidence_lines(ctx.meeting, parsed.evidence_refs)
     task: TaskRecord | None = None
@@ -318,6 +319,33 @@ def _evidence_lines(meeting: MeetingTranscript, refs: list[str]) -> list[Utteran
             raise ToolError(f"lines {', '.join(blocked)} address an assistant and cannot be evidence")
         raise ToolError("cite at least one current meeting line")
     return lines
+
+
+def _new_task_allowed(parsed: ProposeCall, ctx: CaseContext) -> bool:
+    """An update the extractor gave for a task that is not on the list may become a create.
+
+    In the dev runs most refused updates were new tasks ("we need someone for the
+    regression test suite") that the extractor labelled assign or set_due_date. Allowed
+    only when the router found no task (task_unclear) and no content word of the
+    candidate's description appears in any open task's title. BM25 alone is not enough:
+    a word shared by half the list ("API") scores 0 too.
+    """
+    if parsed.action != ActionType.create or ctx.candidate.action == ActionType.create:
+        return False
+    if TASK_UNCLEAR not in ctx.reasons:
+        return False
+    words = _content_words(ctx.candidate.description) | _content_words(parsed.description or "")
+    return bool(words) and not any(words & _content_words(task.description) for task in ctx.tasks)
+
+
+_STOP = frozenset(
+    "the a an and or of for to on in at by with from that this these those it its "
+    "last next week weeks month thing things task tasks stuff work new one".split()
+)
+
+
+def _content_words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", text.casefold()) if len(w) > 2 and w not in _STOP}
 
 
 def _looked_up_tasks(ctx: CaseContext, steps: list[AgentStep]) -> list[str]:
