@@ -238,6 +238,38 @@ Draws 30 committed proposals (fixed seed) and writes an HTML page that shows the
 not the answer key. The reviewer marks each as supported, partly supported (a field is not said) or not supported and
 downloads a CSV; `--score` prints the rates with their denominator.
 
+## The task_id fix on dev set v1 (6 December 2026, one run each)
+
+The first evaluation pass found that most of the agent's hard-case updates were refused for an empty
+`task_id`. PR #26 changes `propose_update` (`app/agent/tools.py`) and was measured on dev set v1 in
+carry-forward mode, one live run per row, `qwen3:8b` on a Colab T4. B1 and B2 are unchanged.
+
+| Code | Found (k / 134) | FP | F1 | Precision | Stopped cases | Calls / meeting | Tokens / meeting | Demo meeting 3: T4 to Can |
+|---|---|---|---|---|---|---|---|---|
+| `c3ea10b` (first pass, mean of 3 repeats) | 63.3 | - | 0.592 | 0.795 | 28 | 8.6 | 13,063 | no |
+| `30d4501` main, no fix | 63 | 17 | 0.589 | 0.787 | 33 | 6.8 | 9,882 | no |
+| `d2bd510` fix 1: id from the one task looked up | 65 | 27 | 0.575 | 0.707 | 29 | 4.2 | 5,805 | no |
+| `66f209d` fix 2: or from the router's clear match | 66 | 26 | 0.584 | 0.717 | 21 | 4.2 | 5,636 | **yes** |
+| `9328c25` fix 3: an unlisted update may become a create | 65 | 31 | 0.565 | 0.677 | 17 | 4.8 | 6,846 | yes |
+
+Calls and tokens are means over the meetings with a usage record (32 of 35 per run; 31 for fix 3); the
+extraction-fallback meetings are not measured. Between `c3ea10b` and `30d4501` main also gained a no-progress
+guard (an identical `propose_update` is not run again) and extractor changes, so the fair "before" is the
+main row, not the first-pass row.
+
+- **Fix 1** filled `task_id` in few cases: the model mostly proposed without calling `get_task_history`.
+- **Fix 2** also takes the router's unique match when the router had no doubt about the task. F1 is unchanged
+  within run-to-run variation (the first-pass repeats ranged 0.579-0.599), stopped cases fall from 33 to 21,
+  calls per meeting from 6.8 to 4.2 (-38%), and demo meeting 3 now proposes T4 to Can.
+- **Fix 3** let the agent turn an update for a task on no list into a create. F1 fell to 0.565: the agent
+  converted 4 updates and all 4 were wrong, because the extractor had already split each new task into a
+  create and an assign, so the converted assign duplicated the create. **Reverted** (`0c653f2`); PR #26 keeps
+  fixes 1 and 2.
+- One run per row: differences of a few changes are within the variation between runs (in a meeting with an
+  empty task list, where no fix applies, two runs still differed). The three-repeat comparison is still to do.
+- The remaining refusals point at the extractor: new tasks split into create + assign, and new tasks labelled
+  as updates. That is the next change to try before the freeze.
+
 ## Limits of these numbers
 
 - Development data only, and B1's rules were written on it; the comparison that counts is on the test set.
