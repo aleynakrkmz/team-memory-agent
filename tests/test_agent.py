@@ -534,3 +534,28 @@ def test_an_explicit_task_id_is_kept():
     assert decision.proposal is not None
     assert decision.proposal.task_id == "T4"
     assert "task_id_from" not in json.loads(decision.trace.steps[-1].observation)
+
+
+def _named_api_case():
+    """The demo case as the live extractor wrote it: the task named exactly, the owner missing."""
+    meeting, team = load_demo(3)
+    tasks = open_tasks_before(3)
+    candidates = [_change(ActionType.assign, "Payment API endpoint", line="L4", quote="that API thing")]
+    matches = match_candidates(candidates, tasks, meeting.meeting_date)
+    decisions = route_candidates(meeting, candidates, matches, tasks, team)
+    reader = DemoMemory.load(DEMO_INPUTS, tasks=tasks, team=team, current_meeting=meeting, clarifications=[])
+    return meeting, tasks, team, candidates[0], matches[0], decisions[0], reader
+
+
+def test_empty_task_id_is_taken_from_the_router_match_when_the_task_is_clear():
+    meeting, tasks, team, candidate, match, decision, reader = _named_api_case()
+    assert decision.matched_task_id == "T4"
+    assert TASK_UNCLEAR not in decision.reasons
+    result = run_case(
+        meeting=meeting, candidate=candidate, match=match, decision=decision, tasks=tasks, team=team,
+        client=FakeLLM([_propose_api(task_id=None)]), reader=reader,
+    )
+    assert result.outcome == AgentOutcome.propose_update
+    assert result.proposal.task_id == "T4"
+    assert result.proposal.fields.owner == "Can"
+    assert json.loads(result.trace.steps[-1].observation)["task_id_from"] == "router_match"

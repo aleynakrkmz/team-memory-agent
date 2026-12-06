@@ -91,6 +91,7 @@ def run_case(
         tasks=tasks,
         team=team,
         reader=reader,
+        matched_task_id=decision.matched_task_id,
     )
     case_index = decision.candidate_index
     while True:
