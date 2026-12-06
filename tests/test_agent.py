@@ -559,35 +559,3 @@ def test_empty_task_id_is_taken_from_the_router_match_when_the_task_is_clear():
     assert result.proposal.task_id == "T4"
     assert result.proposal.fields.owner == "Can"
     assert json.loads(result.trace.steps[-1].observation)["task_id_from"] == "router_match"
-
-
-def _case_for(candidate):
-    meeting, team = load_demo(3)
-    tasks = open_tasks_before(3)
-    matches = match_candidates([candidate], tasks, meeting.meeting_date)
-    decisions = route_candidates(meeting, [candidate], matches, tasks, team)
-    reader = DemoMemory.load(DEMO_INPUTS, tasks=tasks, team=team, current_meeting=meeting, clarifications=[])
-    return dict(meeting=meeting, candidate=candidate, match=matches[0], decision=decisions[0], tasks=tasks, team=team,
-                reader=reader)
-
-
-def _create(description):
-    return json.dumps({"tool": "propose_update", "action": "create", "task_id": None, "description": description,
-                       "owner": None, "due_date": None, "evidence_refs": ["L6"]})
-
-
-def test_an_update_for_a_task_on_no_list_may_become_a_create():
-    case = _case_for(_change(ActionType.assign, "Regression test suite", line="L6", quote="load tests"))
-    assert TASK_UNCLEAR in case["decision"].reasons
-    result = run_case(client=FakeLLM([_create("Regression test suite")]), **case)
-    assert result.outcome == AgentOutcome.propose_update
-    assert result.proposal.action == ActionType.create
-    assert result.proposal.task_id is None
-
-
-def test_an_update_for_a_listed_task_cannot_become_a_create():
-    case = _case_for(_change(ActionType.assign, "that API thing from last week", line="L4", quote="that API thing"))
-    assert TASK_UNCLEAR in case["decision"].reasons  # BM25 gives every task 0 here, yet "API" is on the list
-    result = run_case(client=FakeLLM([_create("Payment API endpoint"), _tool("escalate", reason="unclear")]), **case)
-    assert result.proposal is None
-    assert "action must stay assign" in result.trace.steps[0].observation
