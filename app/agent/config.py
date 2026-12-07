@@ -27,6 +27,8 @@ class AgentConfig(BaseModel):
     think: bool = False
     ollama_timeout_seconds: float = Field(default=DEFAULT_OLLAMA_TIMEOUT_SECONDS, gt=0)
     num_predict: int = Field(default=DEFAULT_NUM_PREDICT, ge=1)
+    meeting_max_calls: int = Field(default=25, ge=1)
+    meeting_max_tokens: int = Field(default=40000, ge=1)
 
 
 def load_agent_config(path: Path | None = None) -> AgentConfig:

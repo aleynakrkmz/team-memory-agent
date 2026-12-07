@@ -11,7 +11,9 @@ import json
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from app.agent.config import AgentConfig, load_agent_config
 from app.agent.memory import MemoryReader
@@ -60,6 +62,32 @@ def load_system_prompt(path: Path | None = None) -> str:
     return text
 
 
+@dataclass
+class MeetingBudget:
+    """The per-meeting budget of the evaluation contract, over the calls this meeting made.
+
+    Counts the client's recorded calls from `start` (the first call of the meeting, extraction
+    included). A client that records no usage is never stopped by it.
+    """
+
+    client: Any
+    start: int
+    max_calls: int
+    max_tokens: int
+
+    def exhausted(self) -> str | None:
+        usage = getattr(self.client, "usage", None)
+        if not isinstance(usage, list):
+            return None
+        calls = usage[self.start:]
+        if len(calls) + 1 > self.max_calls:
+            return f"meeting call budget exhausted ({len(calls)} of {self.max_calls} calls used)"
+        sizes = [(c.get("prompt_tokens") or 0) + (c.get("output_tokens") or 0) for c in calls]
+        if sizes and sum(sizes) + sizes[-1] > self.max_tokens:
+            return f"meeting token budget exhausted ({sum(sizes)} of {self.max_tokens} tokens used)"
+        return None
+
+
 def run_case(
     *,
     meeting: MeetingTranscript,
@@ -74,6 +102,7 @@ def run_case(
     clock: Callable[[], float] | None = None,
     case_number: int = 1,
     case_count: int = 1,
+    meeting_budget: MeetingBudget | None = None,
 ) -> AgentDecision:
     """Run one hard case until it ends or a budget forces an escalate."""
     config = config or load_agent_config()
@@ -113,6 +142,18 @@ def run_case(
                 outcome=AgentOutcome.escalate,
                 proposal=None,
                 reason=f"time budget exhausted ({config.time_budget_seconds:g} seconds)",
+                automatic=True,
+                steps=steps,
+                started=started,
+                clock=clock,
+            )
+        over = meeting_budget.exhausted() if meeting_budget is not None else None
+        if over:
+            return _finish(
+                decision=decision,
+                outcome=AgentOutcome.escalate,
+                proposal=None,
+                reason=over,
                 automatic=True,
                 steps=steps,
                 started=started,
@@ -299,10 +340,22 @@ def resolve_hard_cases(
     reader: MemoryReader,
     config: AgentConfig | None = None,
     clock: Callable[[], float] | None = None,
+    usage_start: int | None = None,
 ) -> list[AgentDecision]:
-    """Run the loop on hard decisions only. Clear decisions are left alone."""
+    """Run the loop on hard decisions only. Clear decisions are left alone.
+
+    `usage_start` is the client's call count when the meeting began, so the per-meeting
+    budget counts extraction too; without it the budget starts at the first hard case.
+    """
     if not (len(candidates) == len(matches) == len(decisions)):
         raise ValueError("candidates, matches, and decisions must line up")
+    config = config or load_agent_config()
+    budget = MeetingBudget(
+        client=client,
+        start=usage_len(client) if usage_start is None else usage_start,
+        max_calls=config.meeting_max_calls,
+        max_tokens=config.meeting_max_tokens,
+    )
     resolved: list[AgentDecision] = []
     hard_total = sum(1 for decision in decisions if decision.route == RouteKind.hard)
     seen = 0
@@ -326,6 +379,7 @@ def resolve_hard_cases(
                 clock=clock,
                 case_number=seen,
                 case_count=hard_total,
+                meeting_budget=budget,
             )
         )
     return resolved

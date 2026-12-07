@@ -559,3 +559,55 @@ def test_empty_task_id_is_taken_from_the_router_match_when_the_task_is_clear():
     assert result.proposal.task_id == "T4"
     assert result.proposal.fields.owner == "Can"
     assert json.loads(result.trace.steps[-1].observation)["task_id_from"] == "router_match"
+
+
+class _UsageClient(FakeLLM):
+    """A fake client that records usage like OllamaClient, with calls already made this meeting."""
+
+    def __init__(self, replies, earlier_calls, tokens_each=100):
+        super().__init__(replies)
+        self.usage = [{"prompt_tokens": tokens_each, "output_tokens": 0}] * earlier_calls
+
+
+def test_a_meeting_over_its_call_budget_stops_the_next_hard_case():
+    from app.agent.loop import MeetingBudget
+
+    meeting, tasks, team, candidate, match, decision, reader = _named_api_case()
+    client = _UsageClient([_propose_api()], earlier_calls=25)
+    result = run_case(
+        meeting=meeting, candidate=candidate, match=match, decision=decision, tasks=tasks, team=team,
+        client=client, reader=reader,
+        meeting_budget=MeetingBudget(client=client, start=0, max_calls=25, max_tokens=40000),
+    )
+    assert result.outcome == AgentOutcome.escalate
+    assert result.automatic
+    assert "meeting call budget exhausted (25 of 25" in result.reason
+    assert result.trace.steps == []
+
+
+def test_a_meeting_near_its_token_budget_stops_before_the_next_call():
+    from app.agent.loop import MeetingBudget
+
+    meeting, tasks, team, candidate, match, decision, reader = _named_api_case()
+    client = _UsageClient([_propose_api()], earlier_calls=3, tokens_each=15000)
+    result = run_case(
+        meeting=meeting, candidate=candidate, match=match, decision=decision, tasks=tasks, team=team,
+        client=client, reader=reader,
+        meeting_budget=MeetingBudget(client=client, start=0, max_calls=25, max_tokens=40000),
+    )
+    assert result.automatic
+    assert "meeting token budget exhausted (45000 of 40000" in result.reason
+
+
+def test_a_meeting_within_budget_runs_normally():
+    from app.agent.loop import MeetingBudget
+
+    meeting, tasks, team, candidate, match, decision, reader = _named_api_case()
+    client = _UsageClient([_propose_api(), _tool("escalate", reason="unclear")], earlier_calls=2)
+    result = run_case(
+        meeting=meeting, candidate=candidate, match=match, decision=decision, tasks=tasks, team=team,
+        client=client, reader=reader,
+        meeting_budget=MeetingBudget(client=client, start=0, max_calls=25, max_tokens=40000),
+    )
+    assert not result.automatic
+    assert result.trace.steps

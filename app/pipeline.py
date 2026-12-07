@@ -199,6 +199,7 @@ def run_meeting(
         if client is None:
             raise RuntimeError("the agent system needs a model client")
         _progress("extract...")
+        meeting_usage_start = usage_len(client)
         candidates = extract_candidates(meeting, client, tasks=tasks)
     _progress("match...")
     matches = match_candidates(candidates, tasks, meeting.meeting_date)
@@ -227,6 +228,7 @@ def run_meeting(
             team=team,
             client=client,
             reader=reader,
+            usage_start=meeting_usage_start,
         )
     preview = MeetingPreview(
         project_id=meeting.project_id,
