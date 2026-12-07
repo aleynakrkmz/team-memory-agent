@@ -149,7 +149,7 @@ across repeats.
   mean over the 35 meetings of a repeat. B1 keeps a more correct task list than the agent, which the F1 table does
   not show.
 - **Unsupported proxy** (`unsupported_rate_proxy`): the share of scored proposals that cite no line the key lists
-  for their event, pooled over the projects of a repeat. The 30-proposal manual check is prepared and not done yet.
+  for their event, pooled over the projects of a repeat. The 30-proposal manual check (agent, 30 committed proposals drawn with seed 773 from repeat 1's first run, judged against the transcript only) found 30 of 30 supported, while the proxy gives 0.110: the proxy overstates the unsupported rate. Verdicts: `docs/unsupported_check_dev_v1.csv`.
 - **Clarification**: only the number of questions is recorded. Asking precision, asking recall and resolution rate
   are not measured.
 - **Cases**: a case is one candidate change found in a meeting. The agent had 393 over the three repeats; 84 (21%)
