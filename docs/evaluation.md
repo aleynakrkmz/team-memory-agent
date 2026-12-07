@@ -169,6 +169,31 @@ The agent's limits in `config/agent.json` apply per hard case (6 steps, 300 seco
 stops a meeting with many hard cases from going over the per-meeting budget. Either a per-meeting cap is added
 before the freeze or the budget departure is reported.
 
+## F1 per project and extraction fallbacks (first pass, carry-forward, three repeats)
+
+The project is the unit of analysis. Each cell is a project's micro F1, averaged over the three repeats;
+the last column is the mean and range across the 7 projects.
+
+| Configuration | dev01 | dev02 | dev03 | dev04 | dev05 | dev06 | dev07 | Mean (range) |
+|---|---|---|---|---|---|---|---|---|
+| agent | 0.576 | 0.546 | 0.696 | 0.743 | 0.473 | 0.640 | 0.452 | 0.589 (0.452-0.743) |
+| B1 | 0.588 | 0.457 | 0.667 | 0.615 | 0.471 | 0.667 | 0.769 | 0.605 (0.457-0.769) |
+| B2 | 0.552 | 0.546 | 0.261 | 0.370 | 0.231 | 0.347 | 0.501 | 0.401 (0.231-0.552) |
+
+The agent is ahead of B1 in 3 projects (dev02, dev03, dev04), behind in 3 (dev01, dev06, dev07) and level in
+dev05; B1's lead in the pooled number comes mostly from dev07.
+
+In 9 of the 105 agent meetings the extraction call failed and the B1 rules made the proposals (dev01 m1 twice,
+dev01 m4, dev02 m5, dev04 m4 three times, dev05 m2 twice). Split by those meetings (pooled over the repeats):
+
+| Configuration | Other 96 meetings: TP / FP / FN, F1 | The 9 fallback meetings: TP / FP / FN, F1 |
+|---|---|---|
+| agent | 170 / 34 / 194, 0.599 | 20 / 16 / 18, 0.541 (B1 rules inside the agent pipeline) |
+| B1 | 201 / 102 / 163, 0.603 | 24 / 12 / 14, 0.649 |
+| B2 | 110 / 48 / 254, 0.421 | 9 / 8 / 29, 0.327 |
+
+Without the fallback meetings the agent and B1 are level (0.599 against 0.603).
+
 ## Results on dev set v1: reset-to-gold, three repeats
 
 Same data, model, settings and code (commit `c3ea10b`) as the carry-forward repeats; every meeting starts from the
