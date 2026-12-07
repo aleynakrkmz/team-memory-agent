@@ -47,11 +47,32 @@ planned").
   scored F1 0.00-0.14 there. Both versions are reported; the rules are frozen before test data are generated, as
   field 2 requires.
 
+## Decisions after the first-pass feedback (7 December 2026)
+
+Each one is fixed here before the freeze tag; the tag is placed only after the team has agreed them.
+
+- **Held-out counts (field 3).** 2 projects from `gemma3:12b` with 5 meetings each (10 meetings), 3 hand-written
+  meetings and 3 labelled AMI meetings: 16 meetings. If the hand-written or AMI meetings are not ready before the
+  tag, they are dropped from this round and the report says so; the synthetic count does not change.
+- **A near miss (field 4)** is an expected change found for the right task with a wrong or missing required field
+  (owner or due date). It counts as **both a false positive and a missed change** (`eval/scorer.py`: a row with
+  result `wrong` adds one to FP and one to FN). It is also reported separately, by field.
+- **F1 per project (field 4).** Each project's micro F1 is reported, then the mean and range across projects,
+  because the project is the unit of analysis. The pooled micro F1 stays as a second view.
+- **Extraction fallback.** In a meeting where the extraction call fails, the pipeline uses the B1 rules; the agent
+  row is then partly the baseline. Those meetings are reported separately from the others.
+- **Per-meeting budget (field 6)** is enforced in code: `config/agent.json` `meeting_max_calls` 25 and
+  `meeting_max_tokens` 40,000, extraction included. When the next call would pass either, the remaining hard
+  cases of the meeting stop with an automatic escalate and count as missed.
+- **Ablations A1-A3 (field 5)**: switches for the agent loop, search and clarification are added before the freeze
+  tag; they run in reset-to-gold mode, three repeats, on the development set before the tag and on the held-out
+  set in the same session as the main held-out run.
+
 ## Before the first test run
 
 1. Run what is marked "not yet" above on the development set, or record why it is dropped.
-2. Generate the held-out set (2-3 projects with gemma3:12b and the test name and task lists), check and freeze its
-   key; add the hand-written and AMI meetings.
+2. Generate the held-out set (2 projects with gemma3:12b and the test name and task lists), check and freeze its
+   key; add the 3 hand-written and 3 AMI meetings.
 3. Freeze rules, prompts, limits and thresholds with a git tag; from then on nothing in `prompts/`, `config/`,
    `eval/b1.py` or `app/baseline/` changes.
 4. Run every planned comparison on the held-out set and report all of them, whichever way they come out.
