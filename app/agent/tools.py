@@ -95,6 +95,7 @@ class CaseContext:
     tasks: list[TaskRecord]
     team: TeamProfile
     reader: MemoryReader
+    matched_task_id: str | None = None
 
 
 @dataclass
@@ -238,9 +239,26 @@ def _propose(parsed: ProposeCall, ctx: CaseContext, prior_steps: list[AgentStep]
         )
     lines = _evidence_lines(ctx.meeting, parsed.evidence_refs)
     task: TaskRecord | None = None
+    inferred: str | None = None
     if parsed.action != ActionType.create:
         if not parsed.task_id:
-            raise ToolError("updates need a task_id from the task list")
+            # The model often names the task in description and leaves task_id empty
+            # (137 of 156 refusals in the first dev run). Take the id from what already
+            # names one task: one get_task_history lookup in this case, or else the
+            # router's unique match when the router had no doubt about the task.
+            looked_up = _looked_up_tasks(ctx, prior_steps)
+            if len(looked_up) == 1:
+                inferred = "get_task_history"
+                parsed = parsed.model_copy(update={"task_id": looked_up[0]})
+            elif not looked_up and ctx.matched_task_id and not _IDENTITY_REASONS.intersection(ctx.reasons):
+                inferred = "router_match"
+                parsed = parsed.model_copy(update={"task_id": ctx.matched_task_id})
+            else:
+                hint = f" Tasks looked up so far: {', '.join(looked_up)}." if looked_up else ""
+                raise ToolError(
+                    "updates need a task_id from the task list. Set task_id to the id of the task "
+                    "this change is about." + hint
+                )
         task = next((item for item in ctx.tasks if item.task_id == parsed.task_id), None)
         if task is None:
             raise ToolError(f"unknown task_id {parsed.task_id}")
@@ -269,10 +287,11 @@ def _propose(parsed: ProposeCall, ctx: CaseContext, prior_steps: list[AgentStep]
         )
     except ValidationError as exc:
         raise ToolError(f"proposal rejected: {exc.errors()[0]['msg']}") from exc
+    payload = {"status": "proposal prepared for review", "task_id": proposal.task_id, "action": proposal.action.value}
+    if inferred:
+        payload["task_id_from"] = inferred
     return ToolOutcome(
-        observation=_dump(
-            {"status": "proposal prepared for review", "task_id": proposal.task_id, "action": proposal.action.value}
-        ),
+        observation=_dump(payload),
         terminal=AgentOutcome.propose_update,
         proposal=proposal,
     )
@@ -299,6 +318,25 @@ def _evidence_lines(meeting: MeetingTranscript, refs: list[str]) -> list[Utteran
             raise ToolError(f"lines {', '.join(blocked)} address an assistant and cannot be evidence")
         raise ToolError("cite at least one current meeting line")
     return lines
+
+
+def _looked_up_tasks(ctx: CaseContext, steps: list[AgentStep]) -> list[str]:
+    """Ids of open tasks that a valid get_task_history step in this case returned, in order."""
+    known = {task.task_id for task in ctx.tasks}
+    found: list[str] = []
+    for step in steps:
+        if step.tool != "get_task_history" or not step.valid:
+            continue
+        try:
+            payload = json.loads(step.observation)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(payload, dict) or not payload.get("versions"):
+            continue
+        task_id = payload.get("task_id")
+        if task_id in known and task_id not in found:
+            found.append(task_id)
+    return found
 
 
 def _identity_supported(task: TaskRecord, steps: list[AgentStep]) -> bool:
