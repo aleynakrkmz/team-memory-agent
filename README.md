@@ -166,3 +166,11 @@ See [docs/evaluation.md](docs/evaluation.md).
 - [docs/demo_run.md](docs/demo_run.md): results on demo meetings 1–3 and what changed
 - [docs/model_selection.md](docs/model_selection.md): how the models were chosen
 - [docs/tracing.md](docs/tracing.md): live execution traces, the trace viewer, and the no-progress guard
+
+
+
+## AI-use note.
+Coding assistants. Aleyna used Claude Code to write and test code, pull-request texts, this note and the progress slides. Bahadır used Cursor’s agent for the agent loop, the tracing and the no-progress guard; those commits are marked “Cursor Agent”. Gözde used Claude (Anthropic) as a coding and writing assistant: to write, debug and test code, scripts and Colab notebooks, and to draft and edit documentation and texts. Gemini and ChatGPT were used to review the first-pass note. Gözde ran every experiment, did both hand checks (the 5 doubtful key items and the 30 proposals), chose what to change after each result and reviewed every change before it was merged.
+ChatGPT and Claude were used for drafting and editing the design document.
+What people did. Every design decision, the evaluation contract and its departures, the answer-key hand check (5 doubtful items), the 30-proposal hand check, the choice of what to change after each result, and every merge were made by team members. Each AI-written change was read, run against the test suite and merged by a team member after review.
+Models inside the system. qwen3:8b (agent and B2), mistral-nemo:12b (development-set generator), gemma3:12b (held-out generator) and llama3.1:8b (key checker), all local through Ollama. No model is used as a judge of results.
