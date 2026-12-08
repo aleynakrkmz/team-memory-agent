@@ -1,0 +1,272 @@
+{
+  "project_id": "hw01",
+  "split": "test",
+  "seed": null,
+  "generator": {
+    "backend": "hand-written (AI-assisted, edited by WS1)",
+    "model": null
+  },
+  "meeting_dates": [
+    "2027-01-05",
+    "2027-01-12",
+    "2027-01-19"
+  ],
+  "tasks": {
+    "T1": {
+      "description": "Room booking form",
+      "ref": "the booking form",
+      "role": "frontend"
+    },
+    "T2": {
+      "description": "Booking API",
+      "ref": "the API",
+      "role": "backend"
+    },
+    "T3": {
+      "description": "Usage statistics export",
+      "ref": "the stats thing",
+      "role": "data"
+    },
+    "T4": {
+      "description": "Screen reader check",
+      "ref": "the screen reader thing",
+      "role": "qa"
+    },
+    "T5": {
+      "description": "Overdue reminder emails",
+      "ref": "the reminder emails",
+      "role": "backend"
+    },
+    "T6": {
+      "description": "Opening hours page",
+      "ref": "the hours page",
+      "role": "frontend"
+    }
+  },
+  "events": [
+    {
+      "event_id": "E1",
+      "meeting": 1,
+      "type": "create",
+      "task_id": "T1",
+      "description": "Room booking form",
+      "owner": "Yasemin",
+      "due_date": "2027-01-08",
+      "due_phrase": "by Friday",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E2",
+      "meeting": 1,
+      "type": "create",
+      "task_id": "T2",
+      "description": "Booking API",
+      "owner": "Yusuf",
+      "due_date": "2027-01-15",
+      "due_phrase": "until the 15th",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E3",
+      "meeting": 1,
+      "type": "create",
+      "task_id": "T3",
+      "description": "Usage statistics export",
+      "owner": "Kemal",
+      "due_date": null,
+      "due_phrase": null,
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E4",
+      "meeting": 1,
+      "type": "create",
+      "task_id": "T4",
+      "description": "Screen reader check",
+      "owner": null,
+      "due_date": null,
+      "due_phrase": null,
+      "ambiguity": "owner",
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E5",
+      "meeting": 2,
+      "type": "complete",
+      "task_id": "T1",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E6",
+      "meeting": 2,
+      "type": "set_due_date",
+      "task_id": "T2",
+      "due_date": "2027-01-31",
+      "due_phrase": "by the end of the month",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E7",
+      "meeting": 2,
+      "type": "assign",
+      "task_id": "T3",
+      "owner": "Nehir",
+      "previous_owner": "Kemal",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E8",
+      "meeting": 2,
+      "type": "create",
+      "task_id": "T5",
+      "description": "Overdue reminder emails",
+      "owner": "Yusuf",
+      "due_date": "2027-01-26",
+      "due_phrase": "in two weeks",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E9",
+      "meeting": 3,
+      "type": "complete",
+      "task_id": "T2",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E10",
+      "meeting": 3,
+      "type": "cancel",
+      "task_id": "T5",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E11",
+      "meeting": 3,
+      "type": "create",
+      "task_id": "T6",
+      "description": "Opening hours page",
+      "owner": "Yasemin",
+      "due_date": "2027-01-29",
+      "due_phrase": "by the 29th",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E12",
+      "meeting": 3,
+      "type": "assign",
+      "task_id": "T4",
+      "owner": "Nehir",
+      "previous_owner": null,
+      "ambiguity": null,
+      "coordinator_answer": null
+    }
+  ],
+  "expected_state": {
+    "1": {
+      "T1": {
+        "description": "Room booking form",
+        "owner": "Yasemin",
+        "due_date": "2027-01-08",
+        "status": "open"
+      },
+      "T2": {
+        "description": "Booking API",
+        "owner": "Yusuf",
+        "due_date": "2027-01-15",
+        "status": "open"
+      },
+      "T3": {
+        "description": "Usage statistics export",
+        "owner": "Kemal",
+        "due_date": null,
+        "status": "open"
+      },
+      "T4": {
+        "description": "Screen reader check",
+        "owner": null,
+        "due_date": null,
+        "status": "open"
+      }
+    },
+    "2": {
+      "T1": {
+        "description": "Room booking form",
+        "owner": "Yasemin",
+        "due_date": "2027-01-08",
+        "status": "done"
+      },
+      "T2": {
+        "description": "Booking API",
+        "owner": "Yusuf",
+        "due_date": "2027-01-31",
+        "status": "open"
+      },
+      "T3": {
+        "description": "Usage statistics export",
+        "owner": "Nehir",
+        "due_date": null,
+        "status": "open"
+      },
+      "T4": {
+        "description": "Screen reader check",
+        "owner": null,
+        "due_date": null,
+        "status": "open"
+      },
+      "T5": {
+        "description": "Overdue reminder emails",
+        "owner": "Yusuf",
+        "due_date": "2027-01-26",
+        "status": "open"
+      }
+    },
+    "3": {
+      "T1": {
+        "description": "Room booking form",
+        "owner": "Yasemin",
+        "due_date": "2027-01-08",
+        "status": "done"
+      },
+      "T2": {
+        "description": "Booking API",
+        "owner": "Yusuf",
+        "due_date": "2027-01-31",
+        "status": "done"
+      },
+      "T3": {
+        "description": "Usage statistics export",
+        "owner": "Nehir",
+        "due_date": null,
+        "status": "open"
+      },
+      "T4": {
+        "description": "Screen reader check",
+        "owner": "Nehir",
+        "due_date": null,
+        "status": "open"
+      },
+      "T5": {
+        "description": "Overdue reminder emails",
+        "owner": "Yusuf",
+        "due_date": "2027-01-26",
+        "status": "cancelled"
+      },
+      "T6": {
+        "description": "Opening hours page",
+        "owner": "Yasemin",
+        "due_date": "2027-01-29",
+        "status": "open"
+      }
+    }
+  }
+}

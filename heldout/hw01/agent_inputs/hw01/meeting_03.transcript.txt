@@ -1,0 +1,14 @@
+Aylin: Morning. Quick one today.
+Yusuf: Good news first: the booking API is done, I merged it yesterday.
+Aylin: Excellent.
+Aylin: About the reminder emails: the library's mail system already sends overdue notices, so we're dropping that task.
+Yusuf: Fine by me, less work.
+Aylin: Next, visitors keep asking when the building is open. Yasemin, can you make an opening hours page?
+Yasemin: Sure, I can have the hours page ready by the 29th.
+Aylin: And the screen reader thing from the first meeting still has nobody on it.
+Aylin: Nehir, the screen reader check is yours now, if that's okay.
+Nehir: Yes, I'll take it. I know the tools from my last project.
+Nehir: The stats export is going well, about half of the rooms are in.
+Yasemin: Should I also translate the booking form into Turkish?
+Aylin: Good idea, but let's decide that after the launch.
+Aylin: Thanks everyone, see you next Tuesday.
