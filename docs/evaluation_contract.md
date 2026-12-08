@@ -64,9 +64,14 @@ Each one is fixed here before the freeze tag; the tag is placed only after the t
 - **Per-meeting budget (field 6)** is enforced in code: `config/agent.json` `meeting_max_calls` 25 and
   `meeting_max_tokens` 40,000, extraction included. When the next call would pass either, the remaining hard
   cases of the meeting stop with an automatic escalate and count as missed.
-- **Ablations A1-A3 (field 5)**: switches for the agent loop, search and clarification are added before the freeze
-  tag; they run in reset-to-gold mode, three repeats, on the development set before the tag and on the held-out
-  set in the same session as the main held-out run.
+- **Ablations A1-A3 (field 5)**: switches for the agent loop, search and clarification are in the code by
+  **[13 Dec]** (WS2). They run in reset-to-gold mode, three repeats each: on dev set v1 by **[16 Dec]**, before the
+  freeze tag, and on the held-out set **[18-22 Dec]**, in the same session as the main held-out run. Expected
+  compute: on the development set 3 ablations x 3 repeats x 35 meetings = 315 meeting-runs, about 4.5 hours on a
+  Colab T4 (the agent took about 50 seconds per meeting in reset-to-gold mode); on the held-out set
+  3 x 3 x 16 = 144 meeting-runs, about 2 hours. If the 30-hour budget is at risk, the design's reduction rule
+  (§6.6) applies first: one repeat per ablation. Dates in brackets are proposed and are fixed once the team
+  agrees them.
 
 ## Before the first test run
 
