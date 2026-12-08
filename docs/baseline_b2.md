@@ -84,9 +84,11 @@ A failed run stores `stop_reason = "b2_failed"` and the model's last reply.
 they overlap (change types, owner, due phrase, verbatim quotes, injection
 handling), plus: report only the latest meeting, use earlier meetings to
 resolve vague references, never invent a task id, and put unresolvable
-statements under `unclear`. The design gives the B2 prompt to workstream 2;
-this is a first version to be tuned on the development set with the same
-effort as the agent's prompts, then frozen with the system.
+statements under `unclear`. The design gives the B2 prompt to workstream 2.
+It was tuned on dev set v1 on 8 December 2026 (version 2: required task ids
+for updates, short titles, owner and deadline rules, one worked example;
+change F1 0.482 → 0.701 in one run); see [b2_tuning.md](b2_tuning.md). It is
+frozen with the system.
 
 ## Results on the development meetings
 
