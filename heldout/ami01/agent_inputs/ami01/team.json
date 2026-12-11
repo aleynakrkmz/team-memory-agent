@@ -1,0 +1,37 @@
+{
+  "project_id": "ami01",
+  "coordinator": "Rose",
+  "members": [
+    {
+      "name": "Rose",
+      "role": "coordinator",
+      "aliases": [
+        "Project Manager"
+      ]
+    },
+    {
+      "name": "Alima",
+      "role": "industrial designer",
+      "aliases": [
+        "Industrial Designer",
+        "Industrial Design"
+      ]
+    },
+    {
+      "name": "Iain",
+      "role": "user interface designer",
+      "aliases": [
+        "User Interface Designer",
+        "User Interface"
+      ]
+    },
+    {
+      "name": "Jessy",
+      "role": "marketing expert",
+      "aliases": [
+        "Marketing Expert",
+        "Marketing"
+      ]
+    }
+  ]
+}

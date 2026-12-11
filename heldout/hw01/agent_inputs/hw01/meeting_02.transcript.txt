@@ -1,0 +1,15 @@
+Aylin: Hi all. Let's go through last week's list.
+Yasemin: The booking form is live on staging, I finished it on Thursday.
+Aylin: Great, thanks Yasemin.
+Yusuf: The API is taking longer than I thought. The university login keeps timing out.
+Aylin: Then let's not rush it. Can you have it by the end of the month instead?
+Yusuf: End of the month, yes, that's realistic.
+Kemal: About the stats thing, I'm away from tomorrow for two weeks, so I won't get to it.
+Aylin: Nehir, could you take over the stats export from Kemal?
+Nehir: Okay, I'll take it over. Kemal, send me the notes you have.
+Kemal: Will do, it's mostly the room list so far.
+Aylin: One new thing: the library wants reminder emails for bookings that run past their slot.
+Aylin: Yusuf, can you add overdue reminder emails once the API is stable? In two weeks would be fine.
+Yusuf: Yes, I can do that in two weeks.
+Yasemin: The confirmation page is almost done too, just the styling left.
+Aylin: Good. See you next week.

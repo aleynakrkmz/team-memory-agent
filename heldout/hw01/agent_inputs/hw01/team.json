@@ -1,0 +1,31 @@
+{
+  "project_id": "hw01",
+  "coordinator": "Aylin",
+  "members": [
+    {
+      "name": "Aylin",
+      "role": "coordinator",
+      "aliases": []
+    },
+    {
+      "name": "Yusuf",
+      "role": "backend",
+      "aliases": []
+    },
+    {
+      "name": "Yasemin",
+      "role": "frontend",
+      "aliases": []
+    },
+    {
+      "name": "Kemal",
+      "role": "data",
+      "aliases": []
+    },
+    {
+      "name": "Nehir",
+      "role": "qa",
+      "aliases": []
+    }
+  ]
+}

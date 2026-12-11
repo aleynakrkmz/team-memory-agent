@@ -1,0 +1,27 @@
+{
+  "created": "2026-12-08",
+  "projects": [
+    "hw01",
+    "ami01"
+  ],
+  "files": {
+    "ami01/agent_inputs/ami01/meeting_01.transcript.txt": "e94b374e961dbc4bd788a81724e4736a5fb4368692ac89eb5163a054118b17a2",
+    "ami01/agent_inputs/ami01/meeting_02.transcript.txt": "63b2965ab795eccd89d17bae9a6377cc5ae2405faeb51230a8c077e983cfe4e2",
+    "ami01/agent_inputs/ami01/meeting_03.transcript.txt": "d75aaba8b2f7102be85bfb72ee833b5af19639bbc162ed9163191644fa47d2de",
+    "ami01/agent_inputs/ami01/meetings.json": "27541beb50391bf9531253cdac7aba36eb0c6e918a0603f55d15428f5b631d28",
+    "ami01/agent_inputs/ami01/team.json": "3ef6dc784fb4ee714c451e30a694869319f611f32c3c45304266fc473c8b4f39",
+    "ami01/answer_keys/ami01/meeting_01.evidence.json": "2617af28018d7b6fb58fab6cefb39092599a6a01ba444f6b9fc4fffcc0ec51cc",
+    "ami01/answer_keys/ami01/meeting_02.evidence.json": "b0ccb4dd66721ee9a5970ba395b51bdd1bb61ac2c359e1b38b81dab2a2650687",
+    "ami01/answer_keys/ami01/meeting_03.evidence.json": "c905a70d9b796a97af8da8952ae0dd2ce32ee877b080bfa78f5814931eac203d",
+    "ami01/answer_keys/ami01/scenario.json": "43a7bd85e22900ab666eb448d70afa7db9f03f4120ff5b6aa1a4136250fcb2ce",
+    "hw01/agent_inputs/hw01/meeting_01.transcript.txt": "bb1d5c6d04acea552bf92feb0b0e9e38bbe8959df154f070fc4b66f09dd3b148",
+    "hw01/agent_inputs/hw01/meeting_02.transcript.txt": "2d8cf74717df70f4d3d767945af94b4949d4b7b4ae2ebc7f611bdcbca6e139c6",
+    "hw01/agent_inputs/hw01/meeting_03.transcript.txt": "712290e26d90c416b082cc66d3446741aa6cfe51bcaf936504c6dd91bc126bf6",
+    "hw01/agent_inputs/hw01/meetings.json": "ce2d6f84270fa26464dbce4fc71d10bceed4d4b0fa1f08662691304e93b1f0c4",
+    "hw01/agent_inputs/hw01/team.json": "7882bc61c6429e9e1003b148f5894b65442da6a1314f5c52946643d3f787cd2c",
+    "hw01/answer_keys/hw01/meeting_01.evidence.json": "619ab501c18b4e43bdf592b3123e84b4f4151d705a79f10377fa9e2668968766",
+    "hw01/answer_keys/hw01/meeting_02.evidence.json": "dce881f0ed54e6732e363570b5a269f8360f210bf0d7f0fc5cb362271d059567",
+    "hw01/answer_keys/hw01/meeting_03.evidence.json": "6f509a331eff14a6eb40ed84b8ca507a9becab56f58d73684c6cb6e890dbd9dd",
+    "hw01/answer_keys/hw01/scenario.json": "cd9a9bf089c50389fd4b2bb288de06511144bfd4442f3d1b77482a92d5e8a0c7"
+  }
+}

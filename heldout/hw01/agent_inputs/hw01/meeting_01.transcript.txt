@@ -1,0 +1,16 @@
+Aylin: Morning everyone. This is the kick-off for the library room booking app, so let's split the first pieces.
+Aylin: Yasemin, could you build the room booking form? Ideally by Friday.
+Yasemin: Friday works. I'll reuse the date picker from the old catalogue site.
+Aylin: Yusuf, the booking API behind it is yours.
+Yusuf: Fine. Give me until the 15th for the API, the authentication part is new to me.
+Aylin: The 15th is okay.
+Kemal: The library director keeps asking how often each room is used. Should we export that?
+Aylin: Yes. Kemal, can you take the usage statistics export? No rush, there's no date on it yet.
+Kemal: Sure, I'll do the export.
+Nehir: We also need someone to run a screen reader check before the launch, the university requires it.
+Aylin: Agreed, let's add a screen reader check. I'm not sure who has time, let's figure out who later.
+Nehir: I can help Yusuf test the API if he wants a second pair of eyes.
+Yusuf: Maybe, let's see how far I get first.
+Yasemin: Do we want a dark mode as well?
+Aylin: Let's park dark mode for now and talk about it next month.
+Aylin: Okay, that's it for today. Same time next Tuesday.

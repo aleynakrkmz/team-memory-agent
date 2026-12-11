@@ -1,0 +1,429 @@
+{
+  "project_id": "ami01",
+  "split": "test",
+  "seed": null,
+  "generator": {
+    "backend": "AMI manual annotations 1.6.2 (ES2008a, ES2008b, ES2008c)",
+    "model": null,
+    "labels": "task-change labels by WS1, AI-assisted"
+  },
+  "meeting_dates": [
+    "2005-02-04",
+    "2005-02-04",
+    "2005-02-04"
+  ],
+  "tasks": {
+    "T1": {
+      "description": "Working design",
+      "ref": "",
+      "role": "industrial designer"
+    },
+    "T2": {
+      "description": "Technical functions design",
+      "ref": "",
+      "role": "user interface designer"
+    },
+    "T3": {
+      "description": "User requirements specification",
+      "ref": "",
+      "role": "marketing expert"
+    },
+    "T4": {
+      "description": "Meeting minutes",
+      "ref": "",
+      "role": "coordinator"
+    },
+    "T5": {
+      "description": "E-mail the slides",
+      "ref": "",
+      "role": "coordinator"
+    },
+    "T6": {
+      "description": "Check whether the remote is for televisions only",
+      "ref": "your question earlier",
+      "role": "coordinator"
+    },
+    "T7": {
+      "description": "Components concept",
+      "ref": "",
+      "role": "industrial designer"
+    },
+    "T8": {
+      "description": "User interface concept",
+      "ref": "",
+      "role": "user interface designer"
+    },
+    "T9": {
+      "description": "Trend watching",
+      "ref": "",
+      "role": "marketing expert"
+    },
+    "T10": {
+      "description": "Look and feel design",
+      "ref": "",
+      "role": "industrial designer"
+    },
+    "T11": {
+      "description": "Product evaluation",
+      "ref": "",
+      "role": "marketing expert"
+    },
+    "T12": {
+      "description": "Clay prototype",
+      "ref": "",
+      "role": ""
+    }
+  },
+  "events": [
+    {
+      "event_id": "E1",
+      "meeting": 1,
+      "type": "create",
+      "task_id": "T1",
+      "description": "Working design",
+      "owner": "Alima",
+      "due_date": null,
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E2",
+      "meeting": 1,
+      "type": "create",
+      "task_id": "T2",
+      "description": "Technical functions design",
+      "owner": "Iain",
+      "due_date": null,
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E3",
+      "meeting": 1,
+      "type": "create",
+      "task_id": "T3",
+      "description": "User requirements specification",
+      "owner": null,
+      "due_date": null,
+      "ambiguity": "owner",
+      "coordinator_answer": "Jessy"
+    },
+    {
+      "event_id": "E4",
+      "meeting": 1,
+      "type": "create",
+      "task_id": "T4",
+      "description": "Meeting minutes",
+      "owner": "Rose",
+      "due_date": null,
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E5",
+      "meeting": 1,
+      "type": "create",
+      "task_id": "T5",
+      "description": "E-mail the slides",
+      "owner": "Rose",
+      "due_date": null,
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E6",
+      "meeting": 1,
+      "type": "create",
+      "task_id": "T6",
+      "description": "Check whether the remote is for televisions only",
+      "owner": "Rose",
+      "due_date": null,
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E7",
+      "meeting": 2,
+      "type": "complete",
+      "task_id": "T3",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E8",
+      "meeting": 2,
+      "type": "complete",
+      "task_id": "T2",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E9",
+      "meeting": 2,
+      "type": "complete",
+      "task_id": "T1",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E10",
+      "meeting": 2,
+      "type": "complete",
+      "task_id": "T6",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E11",
+      "meeting": 2,
+      "type": "create",
+      "task_id": "T7",
+      "description": "Components concept",
+      "owner": "Alima",
+      "due_date": null,
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E12",
+      "meeting": 2,
+      "type": "create",
+      "task_id": "T8",
+      "description": "User interface concept",
+      "owner": "Iain",
+      "due_date": null,
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E13",
+      "meeting": 2,
+      "type": "create",
+      "task_id": "T9",
+      "description": "Trend watching",
+      "owner": "Jessy",
+      "due_date": null,
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E14",
+      "meeting": 3,
+      "type": "complete",
+      "task_id": "T7",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E15",
+      "meeting": 3,
+      "type": "complete",
+      "task_id": "T9",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E16",
+      "meeting": 3,
+      "type": "create",
+      "task_id": "T10",
+      "description": "Look and feel design",
+      "owner": null,
+      "due_date": null,
+      "ambiguity": "owner",
+      "coordinator_answer": "Alima"
+    },
+    {
+      "event_id": "E17",
+      "meeting": 3,
+      "type": "create",
+      "task_id": "T11",
+      "description": "Product evaluation",
+      "owner": null,
+      "due_date": null,
+      "ambiguity": "owner",
+      "coordinator_answer": "Jessy"
+    },
+    {
+      "event_id": "E18",
+      "meeting": 3,
+      "type": "create",
+      "task_id": "T12",
+      "description": "Clay prototype",
+      "owner": null,
+      "due_date": null,
+      "ambiguity": "owner",
+      "coordinator_answer": null
+    }
+  ],
+  "expected_state": {
+    "1": {
+      "T1": {
+        "description": "Working design",
+        "owner": "Alima",
+        "due_date": null,
+        "status": "open"
+      },
+      "T2": {
+        "description": "Technical functions design",
+        "owner": "Iain",
+        "due_date": null,
+        "status": "open"
+      },
+      "T3": {
+        "description": "User requirements specification",
+        "owner": null,
+        "due_date": null,
+        "status": "open"
+      },
+      "T4": {
+        "description": "Meeting minutes",
+        "owner": "Rose",
+        "due_date": null,
+        "status": "open"
+      },
+      "T5": {
+        "description": "E-mail the slides",
+        "owner": "Rose",
+        "due_date": null,
+        "status": "open"
+      },
+      "T6": {
+        "description": "Check whether the remote is for televisions only",
+        "owner": "Rose",
+        "due_date": null,
+        "status": "open"
+      }
+    },
+    "2": {
+      "T1": {
+        "description": "Working design",
+        "owner": "Alima",
+        "due_date": null,
+        "status": "done"
+      },
+      "T2": {
+        "description": "Technical functions design",
+        "owner": "Iain",
+        "due_date": null,
+        "status": "done"
+      },
+      "T3": {
+        "description": "User requirements specification",
+        "owner": null,
+        "due_date": null,
+        "status": "done"
+      },
+      "T4": {
+        "description": "Meeting minutes",
+        "owner": "Rose",
+        "due_date": null,
+        "status": "open"
+      },
+      "T5": {
+        "description": "E-mail the slides",
+        "owner": "Rose",
+        "due_date": null,
+        "status": "open"
+      },
+      "T6": {
+        "description": "Check whether the remote is for televisions only",
+        "owner": "Rose",
+        "due_date": null,
+        "status": "done"
+      },
+      "T7": {
+        "description": "Components concept",
+        "owner": "Alima",
+        "due_date": null,
+        "status": "open"
+      },
+      "T8": {
+        "description": "User interface concept",
+        "owner": "Iain",
+        "due_date": null,
+        "status": "open"
+      },
+      "T9": {
+        "description": "Trend watching",
+        "owner": "Jessy",
+        "due_date": null,
+        "status": "open"
+      }
+    },
+    "3": {
+      "T1": {
+        "description": "Working design",
+        "owner": "Alima",
+        "due_date": null,
+        "status": "done"
+      },
+      "T2": {
+        "description": "Technical functions design",
+        "owner": "Iain",
+        "due_date": null,
+        "status": "done"
+      },
+      "T3": {
+        "description": "User requirements specification",
+        "owner": null,
+        "due_date": null,
+        "status": "done"
+      },
+      "T4": {
+        "description": "Meeting minutes",
+        "owner": "Rose",
+        "due_date": null,
+        "status": "open"
+      },
+      "T5": {
+        "description": "E-mail the slides",
+        "owner": "Rose",
+        "due_date": null,
+        "status": "open"
+      },
+      "T6": {
+        "description": "Check whether the remote is for televisions only",
+        "owner": "Rose",
+        "due_date": null,
+        "status": "done"
+      },
+      "T7": {
+        "description": "Components concept",
+        "owner": "Alima",
+        "due_date": null,
+        "status": "done"
+      },
+      "T8": {
+        "description": "User interface concept",
+        "owner": "Iain",
+        "due_date": null,
+        "status": "open"
+      },
+      "T9": {
+        "description": "Trend watching",
+        "owner": "Jessy",
+        "due_date": null,
+        "status": "done"
+      },
+      "T10": {
+        "description": "Look and feel design",
+        "owner": null,
+        "due_date": null,
+        "status": "open"
+      },
+      "T11": {
+        "description": "Product evaluation",
+        "owner": null,
+        "due_date": null,
+        "status": "open"
+      },
+      "T12": {
+        "description": "Clay prototype",
+        "owner": null,
+        "due_date": null,
+        "status": "open"
+      }
+    }
+  }
+}
