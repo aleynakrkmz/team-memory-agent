@@ -1,0 +1,6 @@
+Selin: Hi both, this is a short planning meeting.
+Selin: Emre, can you set up the search service by the 5th?
+Emre: Sure, the search service by the 5th.
+Selin: Deniz, please design the settings screen by the 7th.
+Deniz: OK, the settings screen by the seventh.
+Selin: Great thanks talk next week.

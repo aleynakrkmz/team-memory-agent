@@ -1,0 +1,53 @@
+{
+  "meeting": 1,
+  "sample_rate": 24000,
+  "voices": {
+    "Emre": "af_heart",
+    "Deniz": "am_michael",
+    "Selin": "bf_emma"
+  },
+  "lines": [
+    {
+      "line_id": "L1",
+      "speaker": "Selin",
+      "text": "Hi both, this is a short planning meeting.",
+      "start": 0.0,
+      "end": 3.025
+    },
+    {
+      "line_id": "L2",
+      "speaker": "Selin",
+      "text": "Emre, can you set up the search service by the 5th?",
+      "start": 3.375,
+      "end": 6.95
+    },
+    {
+      "line_id": "L3",
+      "speaker": "Emre",
+      "text": "Sure, the search service by the 5th.",
+      "start": 7.3,
+      "end": 9.875
+    },
+    {
+      "line_id": "L4",
+      "speaker": "Selin",
+      "text": "Deniz, please design the settings screen by the 7th.",
+      "start": 10.225,
+      "end": 13.95
+    },
+    {
+      "line_id": "L5",
+      "speaker": "Deniz",
+      "text": "Okay, the settings screen by the 7th.",
+      "start": 14.3,
+      "end": 17.525
+    },
+    {
+      "line_id": "L6",
+      "speaker": "Selin",
+      "text": "Great, thanks, talk next week.",
+      "start": 17.875,
+      "end": 20.5
+    }
+  ]
+}

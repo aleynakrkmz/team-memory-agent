@@ -1,0 +1,7 @@
+Selin: Quick updates please.
+Emre: The search service is finished, I merged it yesterday.
+Deniz: The settings screen needs more time, can I have until the 11th?
+Selin: Fine, the 11th for the settings screen.
+Selin: We also need release notes. Emre, can you write them by the 12th?
+Emre: Yes, release notes by the 12th.
+Selin: Thanks everyone.
