@@ -1,0 +1,115 @@
+{
+  "project_id": "audio_demo",
+  "split": "sample",
+  "seed": null,
+  "generator": {
+    "backend": "hand-written (AI-written sample for the audio demo)",
+    "model": null
+  },
+  "meeting_dates": [
+    "2026-12-01",
+    "2026-12-08"
+  ],
+  "tasks": {
+    "T1": {
+      "description": "Search service",
+      "ref": ""
+    },
+    "T2": {
+      "description": "Settings screen",
+      "ref": ""
+    },
+    "T3": {
+      "description": "Release notes",
+      "ref": ""
+    }
+  },
+  "events": [
+    {
+      "event_id": "E1",
+      "meeting": 1,
+      "type": "create",
+      "task_id": "T1",
+      "description": "Search service",
+      "owner": "Emre",
+      "due_date": "2026-12-05",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E2",
+      "meeting": 1,
+      "type": "create",
+      "task_id": "T2",
+      "description": "Settings screen",
+      "owner": "Deniz",
+      "due_date": "2026-12-07",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E3",
+      "meeting": 2,
+      "type": "complete",
+      "task_id": "T1",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E4",
+      "meeting": 2,
+      "type": "set_due_date",
+      "task_id": "T2",
+      "due_date": "2026-12-11",
+      "ambiguity": null,
+      "coordinator_answer": null
+    },
+    {
+      "event_id": "E5",
+      "meeting": 2,
+      "type": "create",
+      "task_id": "T3",
+      "description": "Release notes",
+      "owner": "Emre",
+      "due_date": "2026-12-12",
+      "ambiguity": null,
+      "coordinator_answer": null
+    }
+  ],
+  "expected_state": {
+    "1": {
+      "T1": {
+        "description": "Search service",
+        "owner": "Emre",
+        "due_date": "2026-12-05",
+        "status": "open"
+      },
+      "T2": {
+        "description": "Settings screen",
+        "owner": "Deniz",
+        "due_date": "2026-12-07",
+        "status": "open"
+      }
+    },
+    "2": {
+      "T1": {
+        "description": "Search service",
+        "owner": "Emre",
+        "due_date": "2026-12-05",
+        "status": "done"
+      },
+      "T2": {
+        "description": "Settings screen",
+        "owner": "Deniz",
+        "due_date": "2026-12-11",
+        "status": "open"
+      },
+      "T3": {
+        "description": "Release notes",
+        "owner": "Emre",
+        "due_date": "2026-12-12",
+        "status": "open"
+      }
+    }
+  }
+}

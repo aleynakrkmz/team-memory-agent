@@ -6,7 +6,42 @@ Kokoro turns each speaker's lines into a separate audio track, faster-whisper tr
 system runs on the transcribed text. The difference from the transcript condition of the same project is the
 cost of speech to text. Code: `datagen/audio.py`; tests (no models): `tests/test_audio.py`.
 
-**Status (8 December 2026): code and tests written; not yet run with the real models.**
+**Status (12 December 2026): run end to end with the real models on a short sample project (below); not yet run
+on the held-out projects.**
+
+## First run with the real models: `samples/audio_demo`
+
+A short sample project written for this check (2 meetings, 13 lines, 3 speakers, 5 expected changes; AI-written,
+like `samples/demo`, and not part of the development or held-out sets). Kokoro-82M and faster-whisper `small.en`
+ran on a MacBook (Apple M5, CPU, int8); the agent and B1 ran with the frozen settings (`qwen3:8b`, 500a1f067a9f).
+
+| Folder | Content |
+|---|---|
+| `samples/audio_demo/` | the written meetings, answer key, and `audio/meeting_XX.wav` (all speakers mixed, for listening) with `meeting_XX.timings.json` |
+| `samples/audio_demo_from_audio/` | the project built by `stt`: transcripts from the audio, remapped evidence, `audio_condition.json` |
+
+- Speech: meeting 1 is 21 s, meeting 2 is 25 s (Kokoro, about 1 minute on the CPU).
+- Speech to text: 13 of 13 lines back, in the right order, by the right speaker; no event lost its evidence.
+  Word differences (punctuation and case ignored): "Okay" → "OK", "7th" → "seventh", "12th" → "twelfth",
+  and one real error, "Fine, the 11th" → "Find the eleventh". Every name (Selin, Emre, Deniz) was heard correctly.
+- Change F1, carry-forward, one run each:
+
+| System | Written transcript | Transcript from audio |
+|---|---|---|
+| B1 | 0.333 (1 of 5) | 0.333 (1 of 5) |
+| Agent | 0.500 (2 of 5, 1 wrong) | 0.750 (3 of 5) |
+| B2 (prompt v2) | 1.000 (5 of 5) | 1.000 (5 of 5) |
+
+  Five changes and one run cannot show an audio effect: the agent's difference is the run-to-run variation seen on
+  the development set (one create got its owner and date in one run and not in the other), not better audio.
+  B1 and the agent missed the "finished" and the new due date of meeting 2 in both conditions; the agent stopped
+  those two cases (`stopped`), so they count as missed. B2 found all five in both conditions, including the due
+  date from "Find the eleventh". The point of this run is that the chain works: speech → text → the same
+  harness, with evidence following the lines.
+- Fix found by this run: on a speaker's track, whisper joined two of that speaker's lines across the silence while
+  others talked (meeting 2: "Quick updates please." and "Fine, the 11th ..." 9 s later), which put the second
+  line at the first one's time and out of order. The transcriber now uses word timestamps and starts a new line
+  after a pause longer than 1 s (`split_on_pauses`, tested in `tests/test_audio.py`).
 
 ## Install
 
@@ -15,6 +50,16 @@ The two models are not project dependencies; install them where the audio is mad
 ```bash
 uv pip install kokoro soundfile faster-whisper
 ```
+
+Two install problems seen on macOS (12 December 2026):
+
+- `faster-whisper` 1.2.1 fails with PyAV 19 (`open() got an unexpected keyword argument 'metadata_errors'`);
+  `av==15.1.0` works.
+- espeak-ng (used by Kokoro) cuts long data paths, so a virtual environment in a deep folder fails with
+  `Error processing file '.../site-packages//phontab'`. Copy `espeakng_loader/espeak-ng-data` to a short path
+  (for example `~/.cache/espeak-ng-data`) and call
+  `phonemizer.backend.espeak.wrapper.EspeakWrapper.set_data_path(...)` with it before the run. Colab paths are
+  short enough.
 
 ## Step 1: text to speech (Kokoro)
 
