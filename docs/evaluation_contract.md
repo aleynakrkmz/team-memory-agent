@@ -54,6 +54,8 @@ Each one is fixed here before the freeze tag; the tag is placed only after the t
 - **Held-out counts (field 3).** 2 projects from `gemma3:12b` with 5 meetings each (10 meetings), 3 hand-written
   meetings and 3 labelled AMI meetings: 16 meetings. If the hand-written or AMI meetings are not ready before the
   tag, they are dropped from this round and the report says so; the synthetic count does not change.
+  **Agreed by the team on 8 December 2026.** The 3 hand-written and 3 AMI meetings are ready (`heldout/hw01`,
+  `heldout/ami01`); the 2 synthetic projects are generated before the tag.
 - **A near miss (field 4)** is an expected change found for the right task with a wrong or missing required field
   (owner or due date). It counts as **both a false positive and a missed change** (`eval/scorer.py`: a row with
   result `wrong` adds one to FP and one to FN). It is also reported separately, by field.

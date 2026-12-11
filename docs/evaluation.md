@@ -165,9 +165,28 @@ Resource budget per meeting (contract: 25 calls, 40,000 tokens, 5 minutes; B2: 2
 | B2 (carry-forward) | 1 / 3,634 / 171.9 | 0 |
 | B2 (reset-to-gold) | 1 / 3,849 / 60.1 | 0 |
 
-The agent's limits in `config/agent.json` apply per hard case (6 steps, 300 seconds), not per meeting, so nothing
-stops a meeting with many hard cases from going over the per-meeting budget. Either a per-meeting cap is added
-before the freeze or the budget departure is reported.
+In these first-pass runs the agent's limits applied per hard case only (6 steps, 300 seconds), so dev04 meeting 3
+went over the per-meeting budget. **The per-meeting budget is now enforced in code** (PR #27: `config/agent.json`
+`meeting_max_calls` 25 and `meeting_max_tokens` 40,000, extraction included): when the next call would pass
+either limit, the remaining hard cases of the meeting stop with an automatic escalate and count as missed. Unit
+tests: `tests/test_agent.py::test_a_meeting_over_its_call_budget_stops_the_next_hard_case`,
+`::test_a_meeting_near_its_token_budget_stops_before_the_next_call`, `::test_a_meeting_within_budget_runs_normally`.
+
+dev04 run again with the current code (main with PRs #26 and #27; agent, carry-forward, one live run, `qwen3:8b`
+500a1f067a9f, Colab T4, 8 December 2026; `notebooks/colab_b2v2_and_budget.ipynb`):
+
+| Meeting | Model calls | Tokens | Seconds | Case outcomes |
+|---|---|---|---|---|
+| 1 | 1 | 1,477 | 20.0 | 3 proposed |
+| 2 | 1 | 1,654 | 18.7 | 4 proposed |
+| **3** | **12** (was 37) | **17,050** (was 60,955) | 59.0 | 2 proposed, 3 abstained, 2 stopped |
+| 4 | not measured (extraction fallback to B1) | not measured | 43.8 | 4 proposed |
+| 5 | 6 | 9,057 | 31.2 | 2 proposed, 1 abstained, 1 stopped |
+
+Every meeting is within the budget, and meeting 3 now stays well under it: with the task_id fix (#26) its hard
+cases end in fewer steps, so the cap was not reached in this run; the cap's behaviour when it is reached is shown
+by the unit tests above. dev04 change F1 in this run: 0.778 (14 / 1 / 7). One run on one project; it shows the
+budget, not a new score.
 
 ## F1 per project and extraction fallbacks (first pass, carry-forward, three repeats)
 
@@ -295,10 +314,32 @@ main row, not the first-pass row.
 - The remaining refusals point at the extractor: new tasks split into create + assign, and new tasks labelled
   as updates. That is the next change to try before the freeze.
 
+## B2 after prompt tuning (v2) on dev set v1: three repeats
+
+The contract asks for B2's prompt to be tuned on the development set with the agent's effort; how, and why, is in
+`docs/b2_tuning.md` (PR #29). Version 2 was then run like the first pass: dev set v1, both modes, three repeats,
+`qwen3:8b` (500a1f067a9f), temperature 0, thinking off, Colab T4, 8 December 2026, code `2743db6`
+(`notebooks/colab_b2v2_and_budget.ipynb`). Only `prompts/b2.md` differs from the first-pass B2.
+
+| Configuration | Mode | F1 mean (min-max) | Precision | Recall | TP/FP/FN per repeat | F1 per project: mean (range) | Calls / tokens / seconds per meeting | Failed meetings |
+|---|---|---|---|---|---|---|---|---|
+| B2 v1 (first pass) | carry | 0.412 (0.408-0.421) | 0.680 | 0.296 | 41/20/93, 39/18/95, 39/18/95 | 0.401 (0.231-0.552) | 1.0 / 2,400 / 19.8 | 0 / 105 |
+| **B2 v2** | carry | **0.649** (0.638-0.654) | 0.907 | 0.505 | 67/9/67, 68/6/66, 68/6/66 | 0.641 (0.500-0.857) | 1.0 / 2,677 / 17.1 | 0 / 105 |
+| B2 v1 (first pass) | reset | 0.580 | 0.822 | 0.448 | 60/13/74 (all three) | - | 1.0 / 2,479 / 20.9 | 0 / 105 |
+| **B2 v2** | reset | **0.734** | 0.952 | 0.597 | 80/4/54 (all three) | 0.720 (0.500-0.857) | 1.0 / 2,688 / 14.8 | 0 / 105 |
+
+Next to the first-pass agent and B1 (same data, mode, model and GPU type; their code has changed since, see the
+task_id section above): carry-forward agent 0.592, B1 0.607, **B2 v2 0.649**; reset-to-gold agent 0.670, B1 0.701,
+**B2 v2 0.734**. With a tuned prompt, the one-prompt baseline is ahead of both in both modes. As the design says,
+if B2 wins, that is the result; the comparison that counts is on the held-out set, after the freeze, with the
+agent's current code.
+
 ## Limits of these numbers
 
 - Development data only, and B1's rules were written on it; the comparison that counts is on the test set.
 - The simulated reviewer approves everything validation passes and answers every question at once and correctly.
 - The two sample projects are small (3 meetings, 11 changes each) and hand-written; they are not the evaluation set.
 - The ablations A1–A3 are not in the harness yet.
-- B2's prompt was written on the sample projects and has not been tuned on the development set.
+- B2's prompt was tuned on dev set v1 (v2, `docs/b2_tuning.md`); its numbers above are therefore optimistic in the
+  same way as the agent's and B1's.
+- The agent has not been rerun with three repeats since PRs #26 and #27; its rows are the first-pass numbers.
