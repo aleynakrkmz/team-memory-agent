@@ -30,11 +30,14 @@ ran on a MacBook (Apple M5, CPU, int8); the agent and B1 ran with the frozen set
 |---|---|---|
 | B1 | 0.333 (1 of 5) | 0.333 (1 of 5) |
 | Agent | 0.500 (2 of 5, 1 wrong) | 0.750 (3 of 5) |
+| B2 (prompt v2) | 1.000 (5 of 5) | 1.000 (5 of 5) |
 
   Five changes and one run cannot show an audio effect: the agent's difference is the run-to-run variation seen on
   the development set (one create got its owner and date in one run and not in the other), not better audio.
-  Both systems missed the "finished" and the new due date of meeting 2 in both conditions. The point of this run
-  is that the chain works: speech → text → the same harness, with evidence following the lines.
+  B1 and the agent missed the "finished" and the new due date of meeting 2 in both conditions; the agent stopped
+  those two cases (`stopped`), so they count as missed. B2 found all five in both conditions, including the due
+  date from "Find the eleventh". The point of this run is that the chain works: speech → text → the same
+  harness, with evidence following the lines.
 - Fix found by this run: on a speaker's track, whisper joined two of that speaker's lines across the silence while
   others talked (meeting 2: "Quick updates please." and "Fine, the 11th ..." 9 s later), which put the second
   line at the first one's time and out of order. The transcriber now uses word timestamps and starts a new line
