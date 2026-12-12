@@ -83,3 +83,10 @@ tasks labelled as assign. Dropped changes barely moved (42 → 41) while false p
 - 42 changes are still dropped for an empty task id, most of them assigns. No further version was tried, so that
   the effort stays comparable to the agent's (three versions measured, one kept).
 - The prompt is frozen with the system at the freeze tag and is not changed after the held-out set is generated.
+
+## Ported into the agent extractor
+
+On 12 December 2026 the v2 field rules above, not the reverted v3 rule, were copied into `prompts/extract.md`
+and adapted to the candidate schema (no `task_id`, no `unclear` list). `prompts/b2.md` is unchanged. What moved,
+what did not, and why is in `docs/extract_tuning.md`. The extractor prompt is ready for a dev set v1 run before
+the 17 December freeze. That run is not part of the B2 numbers on this page.
