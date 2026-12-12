@@ -17,6 +17,8 @@ Keeps a small team's task list correct across meetings: proposes task changes fr
 | `app/review` | Command-line review list (approval, clarification) |
 | `app/commit` | The only write path to the task list |
 | `app/store` | Append-only SQLite storage |
+| `app/web` | Live Mode server (static GUI plus the session API) |
+| `gui/` | Replay Mode and Live Mode (`index.html`) |
 | `datagen/` | Team profiles, scenario scripts, synthetic meetings, answer-key check |
 | `eval/` | Harness, simulated reviewer, scorer, baselines |
 | `prompts/` | Prompt files |
@@ -40,6 +42,16 @@ uv sync
 cp .env.example .env
 uv run pytest
 ```
+
+## GUI
+
+`gui/index.html` opens on its own as Replay Mode (a file, or GitHub Pages). Live Mode uses the local server and the project SQLite database:
+
+```bash
+uv run python -m app.web --db data/live/memory.sqlite --port 8000
+```
+
+See [docs/gui_live_mode.md](docs/gui_live_mode.md). `faster-whisper` is optional.
 
 ## Running on Google Colab
 
