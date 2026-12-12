@@ -37,23 +37,50 @@ Keeps a small team's task list correct across meetings: proposes task changes fr
 
 See [KURULUM.md](KURULUM.md) (setup, Mac and Windows) and [CALISMA_DUZENI.md](CALISMA_DUZENI.md) (branch and pull-request workflow).
 
+### Fresh machine
+
+From the repository root:
+
+```bash
+./init_env.sh
+```
+
+When `uv` is installed, the script runs `uv sync`. When it is not, it falls back to `python3 -m venv .venv` and `pip install -r requirements.txt`. Python 3.12 is required. The script copies `.env.example` to `.env` only if `.env` is missing, and leaves an existing `.env` unchanged.
+
+`requirements.txt` is the runtime set (the same packages as `pyproject.toml`, including FastAPI, uvicorn, and python-multipart). Optional pieces are separate flags:
+
+| Flag | File | What it installs |
+|------|------|------------------|
+| `--with-audio` | `requirements-audio.txt` | Optional `faster-whisper`, `kokoro`, and `soundfile`. On macOS, `av==15.1.0` is pinned. |
+| `--with-dev` | `requirements-dev.txt` | `pytest` and `httpx` |
+| `--pull-model` |  | Pulls `qwen3:8b` with Ollama when Ollama is already running |
+
+Speech packages are not required to start the server or the tests. If Ollama is missing or not running, setup still finishes and prints how to start it. B1 does not need a model.
+
+If you already use uv, the same environment can be created by hand:
+
 ```bash
 uv sync
 cp .env.example .env
 uv run pytest
 ```
 
-On a fresh machine, `./init_env.sh` does that setup with or without `uv` (`requirements.txt` is the pip fallback). `./init_env.sh --with-dev` adds pytest. `./init_env.sh --with-audio` adds optional speech packages. See [docs/gui_live_mode.md](docs/gui_live_mode.md).
-
 ## GUI
 
-`gui/index.html` opens on its own as Replay Mode (a file, or GitHub Pages). Live Mode uses the local server and the project SQLite database:
+`gui/index.html` has two modes.
+
+**Replay Mode** is the recorded demo. Open `gui/index.html` as a file, or host the `gui/` folder (GitHub Pages works). It does not call a server. Arrow keys, play, and the meeting selector stay on that page.
+
+**Live Mode** uses the local server and the project SQLite database. After setup:
 
 ```bash
-uv run python -m app.web --db data/live/memory.sqlite --port 8000
+source .venv/bin/activate
+python -m app.web --db data/live/memory.sqlite --port 8000
 ```
 
-See [docs/gui_live_mode.md](docs/gui_live_mode.md). `faster-whisper` is optional.
+Open http://127.0.0.1:8000 and choose Live Mode. With uv, the same server is `uv run python -m app.web --db data/live/memory.sqlite --port 8000`.
+
+The session, audio input, trace, and review steps are described in [docs/gui_live_mode.md](docs/gui_live_mode.md).
 
 ## Running on Google Colab
 
