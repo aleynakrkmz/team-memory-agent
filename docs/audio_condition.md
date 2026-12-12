@@ -16,6 +16,10 @@ The two models are not project dependencies; install them where the audio is mad
 uv pip install kokoro soundfile faster-whisper
 ```
 
+On macOS, `faster-whisper` pulls PyAV, and `av` 16 and newer fails to build on some Macs.
+Pin the last good release first (`av==15.1.0`), then install the three packages.
+`./init_env.sh --with-audio` does that pin on Darwin via `requirements-audio.txt`.
+
 ## Step 1: text to speech (Kokoro)
 
 ```bash

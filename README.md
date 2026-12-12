@@ -43,6 +43,8 @@ cp .env.example .env
 uv run pytest
 ```
 
+On a fresh machine, `./init_env.sh` does that setup with or without `uv` (`requirements.txt` is the pip fallback). `./init_env.sh --with-dev` adds pytest. `./init_env.sh --with-audio` adds optional speech packages. See [docs/gui_live_mode.md](docs/gui_live_mode.md).
+
 ## GUI
 
 `gui/index.html` opens on its own as Replay Mode (a file, or GitHub Pages). Live Mode uses the local server and the project SQLite database:

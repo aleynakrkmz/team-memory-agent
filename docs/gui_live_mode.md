@@ -4,7 +4,25 @@
 
 **Replay Mode** is the recorded demo. Open the file directly, or host the `gui/` folder on GitHub Pages. It does not call a server. Arrow keys, play, and the meeting selector behave as they did before Live Mode.
 
-**Live Mode** needs this process:
+**Live Mode** needs a local environment. On a fresh machine, from the repository root:
+
+```bash
+./init_env.sh
+source .venv/bin/activate
+python -m app.web --db data/live/memory.sqlite --port 8000
+```
+
+`init_env.sh` uses `uv sync` when `uv` is installed, and otherwise `python3 -m venv` plus `pip install -r requirements.txt`. Python 3.12 is required. On Debian/Ubuntu the pip path also needs the `python3.12-venv` package. The script copies `.env.example` to `.env` only when `.env` is absent.
+
+| Flag | Effect |
+|------|--------|
+| `--with-dev` | Install `pytest` and `httpx` (`requirements-dev.txt`) |
+| `--with-audio` | Install optional `faster-whisper`, `kokoro`, and `soundfile` (`requirements-audio.txt`). On macOS this pins `av==15.1.0` |
+| `--pull-model` | Pull `qwen3:8b` when Ollama is already running |
+
+`requirements.txt` is the runtime set (FastAPI, uvicorn, python-multipart, and the rest of `pyproject.toml`). Speech packages stay out of that file. If Ollama is missing or not running, setup still finishes and tells you how to start it. B1 does not need a model.
+
+If the environment already exists, the same server command is:
 
 ```bash
 uv run python -m app.web --db data/live/memory.sqlite --port 8000
