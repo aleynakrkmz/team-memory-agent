@@ -1,0 +1,11 @@
+# Optional speech packages. The server, Replay Mode, and the test suite run
+# without them. Install with: ./init_env.sh --with-audio
+#
+# macOS: faster-whisper depends on PyAV. av 16 and newer fails to build on
+# some Macs, so av==15.1.0 is pinned there (docs/audio_condition.md).
+# soundfile also needs the system libsndfile library.
+
+av==15.1.0; sys_platform == "darwin"
+faster-whisper
+kokoro
+soundfile
