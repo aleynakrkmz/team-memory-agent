@@ -32,6 +32,13 @@ Ollama is used only for `--system agent` and only when no client is injected.
 Set AGENT_MODEL in .env (qwen3:8b). If extraction fails, the process exits 1
 so the meeting controller can fall back to the B1 rules.
 
+``--ablation`` turns off one part of the agent (evaluation contract A1-A3).
+It applies only to ``--system agent``. With no ablation the full agent runs.
+
+    uv run python -m app.pipeline samples/demo --meeting 3 --ablation a1 --tasks tasks.json
+    uv run python -m app.pipeline samples/demo --meeting 3 --ablation no_search --tasks tasks.json
+    uv run python -m app.pipeline samples/demo --meeting 3 --ablation no_clarification --tasks tasks.json
+
 Stage lines go to stderr (`extract...`, `agent case 1/2 step 1...`).
 Stdout stays the preview JSON.
 
@@ -49,6 +56,7 @@ from pathlib import Path
 from pydantic import TypeAdapter
 
 from app.agent import DemoMemory, MemoryReader, resolve_hard_cases
+from app.agent.ablation import ablation_label, normalize_ablation, skips_agent_loop
 from app.agent.memory import SimulatedClarification, clarifications_from_file
 from app.baseline import B2Error, run_b2
 from app.extract import ExtractionError, LLMClient, extract_candidates, ollama_client_from_env
@@ -82,6 +90,7 @@ from app.trace.stages import (
     trace_extract_result,
     trace_ingest,
     trace_matches,
+    trace_agent_skipped,
     trace_routes,
     trace_skipped,
     trace_validation,
@@ -105,13 +114,24 @@ def run_meeting(
     system: str = "agent",
     history: list[MeetingTranscript] | None = None,
     run_info: dict | None = None,
+    ablation: str | None = None,
 ) -> MeetingPreview:
     """`system` is "agent" (LLM extraction, agent on hard cases), "b1" (rules, no agent)
     or "b2" (one prompt over `history` plus this meeting). B2 fills `run_info` with
     its calls, the meetings it sent or left out, and the changes it dropped.
+
+    `ablation` is `a1` (no agent loop), `a2` (no search), or `a3` (no clarification),
+    including the `no_agent` / `no_search` / `no_clarification` aliases. None is the
+    full agent. An ablation applies only to the agent system.
     """
     if system not in SYSTEMS:
         raise ValueError(f"unknown system {system!r}; use one of {', '.join(SYSTEMS)}")
+    ablation = normalize_ablation(ablation)
+    if ablation and system != "agent":
+        raise ValueError("ablations apply only to the agent system")
+    if run_info is not None and ablation:
+        run_info["ablation"] = ablation
+        run_info["ablation_name"] = ablation_label(ablation)
     if system == "b2":
         if client is None:
             raise RuntimeError("B2 needs a model client")
@@ -209,27 +229,31 @@ def run_meeting(
     trace_routes(decisions)
     agent_decisions: list[AgentDecision] = []
     if system == "agent" and any(decision.route == RouteKind.hard for decision in decisions):
-        if reader is None:
-            if agent_inputs is None:
-                raise RuntimeError("hard cases need agent inputs so the agent can read past meetings")
-            reader = DemoMemory.load(
-                agent_inputs,
+        if skips_agent_loop(ablation):
+            _skip_hard_cases(decisions, ablation)
+        else:
+            if reader is None:
+                if agent_inputs is None:
+                    raise RuntimeError("hard cases need agent inputs so the agent can read past meetings")
+                reader = DemoMemory.load(
+                    agent_inputs,
+                    tasks=tasks,
+                    team=team,
+                    current_meeting=meeting,
+                    clarifications=clarifications,
+                )
+            agent_decisions = resolve_hard_cases(
+                meeting=meeting,
+                candidates=candidates,
+                matches=matches,
+                decisions=decisions,
                 tasks=tasks,
                 team=team,
-                current_meeting=meeting,
-                clarifications=clarifications,
+                client=client,
+                reader=reader,
+                usage_start=meeting_usage_start,
+                ablation=ablation,
             )
-        agent_decisions = resolve_hard_cases(
-            meeting=meeting,
-            candidates=candidates,
-            matches=matches,
-            decisions=decisions,
-            tasks=tasks,
-            team=team,
-            client=client,
-            reader=reader,
-            usage_start=meeting_usage_start,
-        )
     preview = MeetingPreview(
         project_id=meeting.project_id,
         meeting_no=meeting.meeting_no,
@@ -307,6 +331,13 @@ def main(argv: list[str] | None = None, *, client: LLMClient | None = None) -> i
         "b2: baseline B2, one prompt over the whole history.",
     )
     parser.add_argument(
+        "--ablation",
+        default=None,
+        help="Agent ablation: a1 or no_agent (hard cases skip the agent loop), "
+        "a2 or no_search (search tools removed), a3 or no_clarification "
+        "(clarification removed). Default: the full agent. Only with --system agent.",
+    )
+    parser.add_argument(
         "--run-id",
         default=None,
         help="Run id for the stored run record. Default: <project>-m<meeting>-<UTC time>.",
@@ -318,6 +349,7 @@ def main(argv: list[str] | None = None, *, client: LLMClient | None = None) -> i
         help="Append a live JSONL trace. With --db, the default is a file next to the database.",
     )
     args = parser.parse_args(argv)
+    _prepare_ablation(parser, args)
     if args.db is not None:
         return _main_with_store(args, client)
     tracer: LiveTracer | None = None
@@ -343,6 +375,7 @@ def main(argv: list[str] | None = None, *, client: LLMClient | None = None) -> i
                     agent_inputs=agent_inputs,
                     clarifications=clarifications,
                     system=args.system,
+                    ablation=args.ablation,
                 )
                 _end_trace(tracer, stop_reason="completed")
             except Exception as exc:
@@ -392,7 +425,7 @@ def _main_with_store(args: argparse.Namespace, client: LLMClient | None) -> int:
                 with SqliteMemory(args.db, project_id=team.project_id, clarifications=clarifications) as reader:
                     preview = run_meeting(
                         meeting, tasks, team, client, reader=reader, system=args.system,
-                        history=history, run_info=run_info,
+                        history=history, run_info=run_info, ablation=args.ablation,
                     )
             except (ExtractionError, B2Error) as exc:
                 stop = _failure_stop(exc)
@@ -444,6 +477,34 @@ def _progress(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
 
 
+def _prepare_ablation(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    try:
+        args.ablation = normalize_ablation(args.ablation)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.ablation and args.system != "agent":
+        parser.error("ablations apply only to --system agent")
+    if args.ablation:
+        _progress(f"ablation {args.ablation} ({ablation_label(args.ablation)})")
+
+
+def _skip_hard_cases(decisions: list[RoutingDecision], ablation: str | None) -> None:
+    """A1: hard cases stay unresolved. Easy proposals are already on the route."""
+    label = ablation_label(ablation)
+    reason = f"ablation {ablation} ({label}): hard cases do not enter the agent loop"
+    _progress(f"agent skipped ({reason})")
+    trace_skipped("agent", reason)
+    for decision in decisions:
+        if decision.route != RouteKind.hard:
+            continue
+        trace_agent_skipped(
+            decision.candidate_index,
+            ablation=ablation or "a1",
+            reason=reason,
+            outcome="unresolved",
+        )
+
+
 def _start_trace(args: argparse.Namespace, *, project_id: str, meeting_no: int, run_id: str) -> LiveTracer | None:
     path = args.trace
     if path is None and args.db is not None:
@@ -451,14 +512,16 @@ def _start_trace(args: argparse.Namespace, *, project_id: str, meeting_no: int, 
     if path is None:
         return None
     tracer = LiveTracer(path, run_id=run_id, project_id=project_id, meeting_no=meeting_no)
-    tracer.emit(
-        "run",
-        "start",
-        system=args.system,
-        project_id=project_id,
-        meeting_no=meeting_no,
-        db=None if args.db is None else str(args.db),
-    )
+    fields: dict = {
+        "system": args.system,
+        "project_id": project_id,
+        "meeting_no": meeting_no,
+        "db": None if args.db is None else str(args.db),
+    }
+    if args.ablation:
+        fields["ablation"] = args.ablation
+        fields["ablation_name"] = ablation_label(args.ablation)
+    tracer.emit("run", "start", **fields)
     _progress(f"trace: {tracer.path}")
     return tracer
 
