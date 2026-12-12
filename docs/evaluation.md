@@ -2,7 +2,7 @@
 
 How a configuration is run on a project and scored against the answer key (design §12). Code: `eval/harness.py`,
 `eval/scorer.py`, `eval/b1.py`, `eval/compare.py`, `eval/injection.py`, `eval/unsupported_check.py`.
-Tests: `tests/test_eval.py`, `tests/test_injection.py`, `tests/test_unsupported_check.py`.
+Tests: `tests/test_eval.py`, `tests/test_ablations.py`, `tests/test_injection.py`, `tests/test_unsupported_check.py`.
 
 ## Run it
 
@@ -17,6 +17,15 @@ uv run python eval/harness.py samples/demo --config b2 --mode carry
 
 # Replay an earlier agent run without calling the model
 uv run python eval/harness.py samples/demo --config agent --mode reset --replay runs/eval/<run>/previews
+
+# Ablations A1–A3 in reset-to-gold (the contract's mode). `--mode carry` is accepted too.
+# A1 does not send hard cases into the agent loop. A2 removes search. A3 removes clarification.
+uv run python eval/harness.py samples/demo --config agent --mode reset --ablation a1
+uv run python eval/harness.py samples/demo --config agent_a1 --mode reset
+uv run python eval/harness.py samples/demo --config agent --mode reset --ablation a2
+uv run python eval/harness.py samples/demo --config agent_a2 --mode reset
+uv run python eval/harness.py samples/demo --config agent --mode reset --ablation a3
+uv run python eval/harness.py samples/demo --config agent_a3 --mode reset
 
 # One table for all runs; mean and range over repeated runs (one folder per repeat)
 uv run python eval/compare.py runs/eval/*
@@ -45,6 +54,29 @@ A trial processes the meetings of one project in order. For each meeting:
 | `reset` (reset-to-gold) | a fresh database per meeting, seeded with the correct list from before the meeting | change F1; each meeting on its own |
 | `carry` (carry-forward) | one database for the project; approved changes and mistakes carry on | change F1 and task-state accuracy after every meeting |
 
+## Ablations (A1, A2, A3)
+
+The contract's three ablations are switches on the agent. Easy cases still go through extract, match, route, and
+validate. With no switch the full agent runs, and `run_record.json` stores `"ablation": null`.
+
+| Switch | How to select it | What changes |
+|---|---|---|
+| A1 | `--ablation a1` or `no_agent`, or `--config agent_a1` | Hard cases do not enter the agent loop. The live trace records each skip as unresolved. The case stays in the counts, and its gold changes stay in the denominator as misses. |
+| A2 | `--ablation a2` or `no_search`, or `--config agent_a2` | The loop runs. `search_meetings` is removed from the tool schema. A call to `search_meetings` or `search_transcripts` is refused. The other tools stay, including `get_task_history`, `get_team_profile`, `propose_update`, `ask_clarification`, `abstain`, and `escalate`. |
+| A3 | `--ablation a3` or `no_clarification`, or `--config agent_a3` | The loop runs. `ask_clarification` is removed from the schema and refused if called. Search and the other tools stay. |
+
+`run_record.json` records `configuration` (`agent`, or `agent_a1` / `agent_a2` / `agent_a3`), `ablation` (`a1`, `a2`, `a3`, or null), and `ablation_name` (`no_agent`, `no_search`, `no_clarification`, or null). The live trace names the same ablation on its start line. `eval/compare.py` prints each ablation in its own row beside the agent, B1, and B2.
+
+One meeting, without scoring:
+
+```bash
+uv run python -m app.pipeline samples/demo --meeting 3 --ablation a1 --tasks samples/demo/tasks_before_meeting_03.json
+uv run python -m app.pipeline samples/demo --meeting 3 --ablation a2 --tasks samples/demo/tasks_before_meeting_03.json
+uv run python -m app.pipeline samples/demo --meeting 3 --ablation a3 --tasks samples/demo/tasks_before_meeting_03.json
+```
+
+The comparison the contract asks for is reset-to-gold, three repeats. `--mode carry` uses the same switches.
+
 ## Metrics (`eval/scorer.py`)
 
 - **Change F1 (primary).** A proposal is correct when its type, its task and the required fields are right:
@@ -63,7 +95,7 @@ A trial processes the meetings of one project in order. For each meeting:
 
 ## Reproducibility (`run_record.json`)
 
-Every number comes with: the configuration, the mode, the **execution mode** (`live`, `replay`, `mock`, or
+Every number comes with: the configuration, the ablation (`null` for the full agent and the baselines), the mode, the **execution mode** (`live`, `replay`, `mock`, or
 `live (no model)` for B1), the model name and Ollama digest, thinking on or off, hashes of `prompts/` and
 `config/`, the git commit and whether there were uncommitted changes, package versions, the `uv.lock` hash, a hash
 of the project's data and the machine. A replay or mock number is not a live number, and only live runs support a
@@ -339,7 +371,7 @@ agent's current code.
 - Development data only, and B1's rules were written on it; the comparison that counts is on the test set.
 - The simulated reviewer approves everything validation passes and answers every question at once and correctly.
 - The two sample projects are small (3 meetings, 11 changes each) and hand-written; they are not the evaluation set.
-- The ablations A1–A3 are not in the harness yet.
+- The ablation switches A1–A3 are in the harness. The three live repeats on dev set v1 are not run yet.
 - B2's prompt was tuned on dev set v1 (v2, `docs/b2_tuning.md`); its numbers above are therefore optimistic in the
   same way as the agent's and B1's.
 - The agent has not been rerun with three repeats since PRs #26 and #27; its rows are the first-pass numbers.
