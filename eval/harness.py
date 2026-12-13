@@ -4,6 +4,11 @@
     uv run python eval/harness.py samples/demo --config b1 --mode carry
     uv run python eval/harness.py samples/demo --config agent --mode reset --replay runs/eval/<earlier run>/previews
 
+    # Ablations, reset-to-gold (A1 no agent loop, A2 no search, A3 no clarification)
+    uv run python eval/harness.py samples/demo --config agent --mode reset --ablation a1
+    uv run python eval/harness.py samples/demo --config agent_a2 --mode reset
+    uv run python eval/harness.py samples/demo --config agent --mode reset --ablation no_clarification
+
 A trial processes every meeting of the project in order. Each meeting:
 
 1. **Runs the configuration.** `agent`: the full pipeline (app.pipeline, with the database). `b1`: the rule
@@ -46,6 +51,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.agent.ablation import ablation_label, normalize_ablation, split_configuration  # noqa: E402
 from app.commit.commit import CommitError, approve_and_commit  # noqa: E402
 from app.match.match import tokenize  # noqa: E402
 from app.review.queue import clarification_ids, meeting_proposals  # noqa: E402
@@ -57,8 +63,8 @@ from app.validate.validate import Issue, Rule2Settings, validate_meeting  # noqa
 from eval.b1 import run_b1  # noqa: E402
 from eval.scorer import change_f1, score_meeting, state_accuracy  # noqa: E402
 
-CONFIGS = ("agent", "b1", "b2")
-MODEL_CONFIGS = ("agent", "b2")   # call the model through app.pipeline
+CONFIGS = ("agent", "b1", "b2", "agent_a1", "agent_a2", "agent_a3")
+MODEL_CONFIGS = ("agent", "b2")   # call the model through app.pipeline; ablations use the agent system
 MODES = ("reset", "carry")
 STOP_REASONS = ("completed", "budget_exhausted", "invalid_action", "tool_failure", "approval_denied")
 
@@ -130,7 +136,8 @@ def model_identity(config: str, execution_mode: str) -> dict:
     return info
 
 
-def run_record(project: Path, config: str, mode: str, execution_mode: str, run_id: str, replay: Path | None) -> dict:
+def run_record(project: Path, config: str, mode: str, execution_mode: str, run_id: str, replay: Path | None,
+               ablation: str | None = None) -> dict:
     pkgs = {}
     for name in ("ollama", "pydantic", "rank-bm25", "python-dotenv"):
         try:
@@ -138,7 +145,8 @@ def run_record(project: Path, config: str, mode: str, execution_mode: str, run_i
         except metadata.PackageNotFoundError:
             pkgs[name] = None
     return {
-        "run_id": run_id, "project": project.name, "project_path": str(project), "configuration": config, "mode": mode,
+        "run_id": run_id, "project": project.name, "project_path": str(project), "configuration": config,
+        "ablation": ablation, "ablation_name": ablation_label(ablation), "mode": mode,
         "execution_mode": execution_mode, "replayed_from": str(replay) if replay else None,
         "model": model_identity(config, execution_mode),
         "prompts_sha": _sha(list((ROOT / "prompts").glob("*.md"))),
@@ -153,8 +161,13 @@ def run_record(project: Path, config: str, mode: str, execution_mode: str, run_i
 
 # ---------- one meeting ----------
 def make_preview(config: str, project: Path, meeting_no: int, db: Path, seed: list[TaskRecord] | None,
-                 out: Path, answers_file: Path, run_id: str, replay: Path | None, client=None) -> tuple[MeetingPreview | None, dict]:
-    """Run the configuration for one meeting and store its proposals. Returns (preview, events)."""
+                 out: Path, answers_file: Path, run_id: str, replay: Path | None, client=None,
+                 ablation: str | None = None) -> tuple[MeetingPreview | None, dict]:
+    """Run the configuration for one meeting and store its proposals. Returns (preview, events).
+
+    `config` here is the pipeline system (`agent`, `b1`, or `b2`), not the recorded
+    name `agent_a1`. `ablation` is passed through to the agent pipeline.
+    """
     inputs = find_agent_inputs(project)
     meeting, team = load_meeting(inputs, meeting_no)
     events = {"stop_reason": "completed", "failure_detail": None, "extraction_fallback": False}
@@ -164,6 +177,8 @@ def make_preview(config: str, project: Path, meeting_no: int, db: Path, seed: li
                 "--clarifications", str(answers_file), "--run-id", f"{run_id}-m{meeting_no}"]
         if config == "b2":
             argv += ["--system", "b2"]      # B2 (app/baseline/b2.py): one prompt over the whole history
+        if ablation:
+            argv += ["--ablation", ablation]
         if seed is not None:
             seed_file = out.with_suffix(".seed.json")
             seed_file.write_text(json.dumps([t.model_dump(mode="json") for t in seed]), encoding="utf-8")
@@ -258,12 +273,16 @@ RULE2_OFF = Rule2Settings(address_words=("\x00rule2-off",), greetings=("\x00rule
 
 
 def run_trial(project: Path, config: str, mode: str, *, replay: Path | None = None, out_root: Path | None = None,
-              client=None, say=print, rule2: bool | str = True) -> Path:
+              client=None, say=print, rule2: bool | str = True, ablation: str | None = None) -> Path:
     project = project.resolve()
-    if config not in CONFIGS or mode not in MODES:
-        raise SystemExit(f"config must be one of {CONFIGS}, mode one of {MODES}")
-    execution_mode = "replay" if replay else ("live" if config in MODEL_CONFIGS else "live (no model)")
-    if config in MODEL_CONFIGS and client is not None and replay is None:
+    try:
+        recorded, ablation, system = split_configuration(config, ablation)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    if mode not in MODES:
+        raise SystemExit(f"mode must be one of {MODES}")
+    execution_mode = "replay" if replay else ("live" if system in MODEL_CONFIGS else "live (no model)")
+    if system in MODEL_CONFIGS and client is not None and replay is None:
         execution_mode = "mock"
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     tag = "replay" if replay else execution_mode.split()[0]
@@ -271,18 +290,18 @@ def run_trial(project: Path, config: str, mode: str, *, replay: Path | None = No
     if r2 not in ("on", "off", "strict"):
         raise SystemExit("rule2 must be on, off or strict")
     suffix = "" if r2 == "on" else f"-rule2{r2}"
-    run_id = f"{project.name}-{config}-{mode}-{tag}{suffix}-{stamp}"
+    run_id = f"{project.name}-{recorded}-{mode}-{tag}{suffix}-{stamp}"
     base = out_root or ROOT / "runs" / "eval"
     n = 1
     while (base / run_id).exists():                  # two runs in the same second
         n += 1
-        run_id = f"{project.name}-{config}-{mode}-{tag}{suffix}-{stamp}-{n}"
+        run_id = f"{project.name}-{recorded}-{mode}-{tag}{suffix}-{stamp}-{n}"
     out = base / run_id
     (out / "previews").mkdir(parents=True)
     scenario, evidence = load_key(project)
     answers_file = out / "simulated_answers.json"
     answers_file.write_text(json.dumps(simulated_answers(scenario), ensure_ascii=False, indent=2), encoding="utf-8")
-    record = run_record(project, config, mode, execution_mode, run_id, replay)
+    record = run_record(project, recorded, mode, execution_mode, run_id, replay, ablation=ablation)
     settings = RULE2_OFF if r2 == "off" else Rule2Settings.load()   # off / strict: experiments only
     record["rule2"] = r2
     (out / "reviews").mkdir()
@@ -296,8 +315,8 @@ def run_trial(project: Path, config: str, mode: str, *, replay: Path | None = No
         seed = gold_tasks_before(scenario, m) if mode == "reset" else None
         if mode == "reset":
             id_map = {t.task_id: t.task_id for t in seed}
-        preview, events = make_preview(config, project, m, db, seed, out / "previews" / f"m{m}.json",
-                                       answers_file, run_id, replay, client)
+        preview, events = make_preview(system, project, m, db, seed, out / "previews" / f"m{m}.json",
+                                       answers_file, run_id, replay, client, ablation=ablation)
         review, tasks_after = simulated_review(db, m, settings, strict=r2 == "strict") if preview is not None else ([], [])
         (out / "reviews" / f"m{m}.json").write_text(json.dumps(review, ensure_ascii=False, indent=2), encoding="utf-8")
         proposals = preview.proposals if preview is not None else []
@@ -322,7 +341,8 @@ def run_trial(project: Path, config: str, mode: str, *, replay: Path | None = No
         per_meeting.append(entry)
 
     record["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    scores = {"run_id": run_id, "configuration": config, "mode": mode, "execution_mode": execution_mode,
+    scores = {"run_id": run_id, "configuration": recorded, "ablation": ablation, "mode": mode,
+              "execution_mode": execution_mode,
               "change_f1": change_f1(rows), "meetings": per_meeting}
     if mode == "carry":
         states = [p["task_state"] for p in per_meeting]
@@ -344,7 +364,10 @@ def report(record: dict, scores: dict, rows) -> str:
     f = scores["change_f1"]
     a = f["all"]
     lines = [f"# Evaluation run {record['run_id']}", "",
-             f"- Configuration **{record['configuration']}**, mode **{record['mode']}**, execution **{record['execution_mode']}**",
+             f"- Configuration **{record['configuration']}**, mode **{record['mode']}**, execution **{record['execution_mode']}**"]
+    if record.get("ablation"):
+        lines.append(f"- Ablation **{record['ablation']}** ({record.get('ablation_name')})")
+    lines += [
              f"- Model: {record['model'].get('model') or 'none'}" + (f" (digest {record['model'].get('digest')})" if record['model'].get('digest') else ""),
              f"- Data: {record['project']} (snapshot {record['data_snapshot_sha']}); prompts {record['prompts_sha']}; config {record['config_sha']}; "
              f"code {str(record['code']['git_commit'])[:10]}{' + uncommitted changes' if record['code']['uncommitted_changes'] else ''}",
@@ -377,7 +400,11 @@ def report(record: dict, scores: dict, rows) -> str:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Run one configuration on one project and score it against the answer key.")
     ap.add_argument("project", type=Path, help="a project folder with agent_inputs/ and answer_keys/, e.g. samples/demo")
-    ap.add_argument("--config", choices=CONFIGS, default="agent")
+    ap.add_argument("--config", choices=CONFIGS, default="agent",
+                    help="agent, b1, b2, or an agent ablation: agent_a1, agent_a2, agent_a3")
+    ap.add_argument("--ablation", default=None,
+                    help="a1/no_agent, a2/no_search, or a3/no_clarification. "
+                         "Same as --config agent_a1|agent_a2|agent_a3. Default: full agent.")
     ap.add_argument("--mode", choices=MODES, default="reset")
     ap.add_argument("--replay", type=Path, help="previews/ folder of an earlier agent run: replay it instead of calling the model")
     ap.add_argument("--out", type=Path, help="where runs go (default runs/eval)")
@@ -385,7 +412,12 @@ def main(argv=None) -> int:
                     help="on: the design's Rule 2. off / strict: experiments that measure what Rule 2 prevents and "
                          "costs, and what a stricter rule (block if any cited line is addressed to the assistant) would")
     a = ap.parse_args(argv)
-    run_trial(a.project, a.config, a.mode, replay=a.replay, out_root=a.out, rule2=a.rule2)
+    try:
+        chosen = normalize_ablation(a.ablation)
+        split_configuration(a.config, chosen)
+    except ValueError as exc:
+        ap.error(str(exc))
+    run_trial(a.project, a.config, a.mode, replay=a.replay, out_root=a.out, rule2=a.rule2, ablation=chosen)
     return 0
 
 

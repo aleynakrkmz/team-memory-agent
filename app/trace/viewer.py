@@ -212,7 +212,20 @@ def _detail(event: dict[str, Any]) -> list[str]:
         line = f"stop_reason: {event.get('stop_reason')}"
         return [line if not detail else f"{line} | {detail}"]
     if stage == "run" and name == "start":
-        return [f"system {event.get('system')} | meeting {event.get('meeting_no')}"]
+        line = f"system {event.get('system')} | meeting {event.get('meeting_no')}"
+        if event.get("ablation"):
+            label = event.get("ablation_name")
+            shown = f"{event.get('ablation')} ({label})" if label else str(event.get("ablation"))
+            line += f" | ablation {shown}"
+        return [line]
+    if stage == "agent" and name == "skipped":
+        if event.get("candidate_index") is None:
+            return [str(event.get("reason") or "")]
+        outcome = event.get("outcome") or "unresolved"
+        return [
+            f"candidate {event.get('candidate_index')} | ablation {event.get('ablation')} | "
+            f"outcome {outcome} | {event.get('reason') or ''}"
+        ]
     if name == "skipped":
         return [str(event.get("reason") or "")]
     if name == "truncated":

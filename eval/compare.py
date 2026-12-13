@@ -5,8 +5,9 @@
     uv run python eval/compare.py --repeats runs/rep1 runs/rep2 runs/rep3   # mean and range over repeated runs
     uv run python eval/compare.py --pass-table runs/rep1 runs/rep2 runs/rep3  # the first evaluation pass table
 
-Every row says the configuration, the mode, the execution mode and the model, so that numbers from different
-modes are never mixed up (a replay or mock number is not a live number).
+Every row says the configuration, the ablation (empty for the full agent, B1, and B2), the mode, the execution
+mode and the model, so that numbers from different modes are never mixed up (a replay or mock number is not a
+live number). An ablation run is its own row (`agent_a1`, `agent_a2`, `agent_a3`), beside the agent and the baselines.
 """
 
 from __future__ import annotations
@@ -40,6 +41,26 @@ def _meeting_counts(scores: dict) -> dict:
     }
 
 
+_ABLATON_FROM_CONFIG = {"agent_a1": "a1", "agent_a2": "a2", "agent_a3": "a3"}
+
+
+def _ablation(record: dict) -> str:
+    """Canonical ablation id, or "" when the run is the full agent, B1, or B2."""
+    raw = record.get("ablation")
+    if raw:
+        return str(raw)
+    return _ABLATON_FROM_CONFIG.get(str(record.get("configuration") or ""), "")
+
+
+def _configuration(record: dict) -> str:
+    """Configuration label. `agent` plus ablation `a1` is shown as `agent_a1`."""
+    config = str(record.get("configuration") or "")
+    ablation = record.get("ablation") or ""
+    if ablation and ablation not in config.split("_"):
+        return f"{config}_{ablation}" if config else str(ablation)
+    return config
+
+
 def rows(folders: list[Path]) -> list[dict]:
     out = []
     for f in folders:
@@ -49,7 +70,8 @@ def rows(folders: list[Path]) -> list[dict]:
         scores, record = json.loads(s.read_text()), json.loads(r.read_text())
         a = scores["change_f1"]["all"]
         out.append({
-            "project": record["project"], "configuration": record["configuration"], "mode": record["mode"],
+            "project": record["project"], "configuration": _configuration(record), "ablation": _ablation(record),
+            "mode": record["mode"],
             "execution": record["execution_mode"], "model": record["model"].get("model") or "none",
             "precision": a["precision"], "recall": a["recall"], "f1": a["f1"],
             "tp/fp/fn": f"{a['tp']}/{a['fp']}/{a['fn']}",
@@ -59,7 +81,7 @@ def rows(folders: list[Path]) -> list[dict]:
             **_meeting_counts(scores),
             "run": f.name,
         })
-    return sorted(out, key=lambda x: (x["project"], x["mode"], x["configuration"], x["run"]))
+    return sorted(out, key=lambda x: (x["project"], x["mode"], x["configuration"], x["ablation"], x["run"]))
 
 
 def totals(table: list[dict]) -> list[dict]:
@@ -67,16 +89,17 @@ def totals(table: list[dict]) -> list[dict]:
     The counts are added first and F1 is computed once, so a large project weighs more than a small one."""
     groups: dict[tuple, list[int]] = {}
     for r in table:
-        key = (r["configuration"], r["mode"], r["execution"], r["model"])
+        key = (r["configuration"], r.get("ablation", ""), r["mode"], r["execution"], r["model"])
         tp, fp, fn = (int(x) for x in r["tp/fp/fn"].split("/"))
         g = groups.setdefault(key, [0, 0, 0, 0])
         g[0] += tp; g[1] += fp; g[2] += fn; g[3] += 1
     out = []
-    for (config, mode, execution, model), (tp, fp, fn, n) in sorted(groups.items()):
+    for (config, ablation, mode, execution, model), (tp, fp, fn, n) in sorted(groups.items()):
         p = round(tp / (tp + fp), 3) if tp + fp else None
         rc = round(tp / (tp + fn), 3) if tp + fn else None
         f1 = round(2 * tp / (2 * tp + fp + fn), 3) if tp else 0.0
-        out.append({"configuration": config, "mode": mode, "execution": execution, "model": model, "projects": n,
+        out.append({"configuration": config, "ablation": ablation, "mode": mode, "execution": execution,
+                    "model": model, "projects": n,
                     "precision": p, "recall": rc, "f1": f1, "tp/fp/fn": f"{tp}/{fp}/{fn}"})
     return out
 
@@ -87,15 +110,16 @@ def repeats(folders: list[Path]) -> list[dict]:
     per: dict[tuple, list[dict]] = {}
     for folder in folders:
         for t in totals(rows(sorted(p for p in folder.iterdir() if p.is_dir()))):
-            per.setdefault((t["configuration"], t["mode"], t["execution"], t["model"]), []).append(t)
+            per.setdefault((t["configuration"], t.get("ablation", ""), t["mode"], t["execution"], t["model"]), []).append(t)
     out = []
-    for (config, mode, execution, model), ts in sorted(per.items()):
+    for (config, ablation, mode, execution, model), ts in sorted(per.items()):
         def stat(key):
             vals = [t[key] for t in ts if t[key] is not None]
             if not vals:
                 return ""
             return f"{sum(vals) / len(vals):.3f} ({min(vals):.3f}-{max(vals):.3f})"
-        out.append({"configuration": config, "mode": mode, "execution": execution, "model": model, "repeats": len(ts),
+        out.append({"configuration": config, "ablation": ablation, "mode": mode, "execution": execution,
+                    "model": model, "repeats": len(ts),
                     "projects": ts[0]["projects"], "precision mean (min-max)": stat("precision"),
                     "recall mean (min-max)": stat("recall"), "f1 mean (min-max)": stat("f1"),
                     "tp/fp/fn per repeat": ", ".join(t["tp/fp/fn"] for t in ts)})
@@ -119,9 +143,9 @@ def pass_table(folders: list[Path]) -> list[dict]:
         runs += rows([folder]) if (folder / "scores.json").exists() else rows(inner)
     groups: dict[tuple, list[dict]] = {}
     for r in runs:
-        groups.setdefault((r["configuration"], r["mode"], r["execution"], r["model"]), []).append(r)
+        groups.setdefault((r["configuration"], r.get("ablation", ""), r["mode"], r["execution"], r["model"]), []).append(r)
     out = []
-    for (config, mode, execution, model), rs in sorted(groups.items()):
+    for (config, ablation, mode, execution, model), rs in sorted(groups.items()):
         tp = fp = fn = 0
         for r in rs:
             a, b, c = (int(x) for x in r["tp/fp/fn"].split("/"))
@@ -141,7 +165,7 @@ def pass_table(folders: list[Path]) -> list[dict]:
             tokens = ("not measured" if calls == "not measured"
                       else round((per_meeting("prompt tokens", 0) or 0) + (per_meeting("output tokens", 0) or 0)))
         out.append({
-            "configuration": config, "mode": mode, "execution": execution, "model": model,
+            "configuration": config, "ablation": ablation, "mode": mode, "execution": execution, "model": model,
             "projects x repeats": len(rs), "meetings": meetings,
             "success k / n": f"{tp} / {tp + fn}",
             "precision": round(tp / (tp + fp), 3) if tp + fp else None,

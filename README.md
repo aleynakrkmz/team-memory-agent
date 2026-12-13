@@ -140,6 +140,11 @@ Output goes to `datagen/out/` (not in git). See [docs/data_generation.md](docs/d
 uv run python eval/harness.py samples/demo --config agent --mode reset
 uv run python eval/compare.py runs/eval/*
 
+# Ablations in reset-to-gold: A1 no agent loop, A2 no search, A3 no clarification
+uv run python eval/harness.py samples/demo --config agent_a1 --mode reset
+uv run python eval/harness.py samples/demo --config agent_a2 --mode reset
+uv run python eval/harness.py samples/demo --config agent_a3 --mode reset
+
 # Repeated runs: one folder per repeat, then mean and range
 uv run python eval/compare.py --repeats runs/rep1 runs/rep2 runs/rep3
 
