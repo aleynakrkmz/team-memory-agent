@@ -1,0 +1,554 @@
+/* Live Mode. Replay Mode stays in the page script and does not call this file. */
+(() => {
+  const FOOT = document.getElementById("foot").textContent;
+  const OFFLINE = [
+    "Live Mode needs the local server. Replay Mode on this page does not.",
+    "",
+    "uv run python -m app.web --db data/live/memory.sqlite --port 8000",
+    "",
+    "Then open http://127.0.0.1:8000 and choose Live Mode.",
+    "Speech-to-text is optional. Without faster-whisper you can still type the transcript.",
+    "Install it with: uv pip install faster-whisper",
+  ].join("\n");
+
+  let health = null;
+  let session = null;
+  let proposals = { proposals: [] };
+  let traceLines = [];
+  let shownMeeting = null;
+  let listening = null;
+  let recording = null;
+
+  const $ = (id) => document.getElementById(id);
+
+  function esc(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    }[ch]));
+  }
+
+  function today() {
+    const now = new Date();
+    const month = String(now.getMonth() + 1).padStart(2, "0");
+    const day = String(now.getDate()).padStart(2, "0");
+    return `${now.getFullYear()}-${month}-${day}`;
+  }
+
+  async function api(path, options) {
+    const response = await fetch(path, options);
+    const text = await response.text();
+    let body = null;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = { message: text };
+    }
+    if (!response.ok) {
+      const error = new Error((body && body.message) || response.statusText);
+      error.status = response.status;
+      throw error;
+    }
+    return body;
+  }
+
+  function setMode(mode) {
+    document.body.dataset.mode = mode;
+    $("replay").hidden = mode !== "replay";
+    $("live").hidden = mode !== "live";
+    $("mode-replay").classList.toggle("on", mode === "replay");
+    $("mode-live").classList.toggle("on", mode === "live");
+    $("mode-replay").setAttribute("aria-selected", mode === "replay" ? "true" : "false");
+    $("mode-live").setAttribute("aria-selected", mode === "live" ? "true" : "false");
+    $("foot").textContent = mode === "live"
+      ? "Live Mode uses the local server and the project SQLite database. Replay Mode stays on this page."
+      : FOOT;
+    if (mode === "live") enterLive();
+  }
+  window.setMode = setMode;
+
+  function showOffline() {
+    health = null;
+    $("live-status").innerHTML = '<span class="pill bad">Server offline</span>';
+    $("live-root").innerHTML = `<div class="panel"><h2>Start the server</h2><p>Replay Mode keeps working with no backend. Live Mode talks to a local Python server.</p><pre class="cmd">${esc(OFFLINE)}</pre></div>`;
+  }
+
+  async function enterLive() {
+    $("live-root").innerHTML = '<p class="meta">Checking the local server…</p>';
+    try {
+      health = await api("/api/health");
+    } catch {
+      showOffline();
+      return;
+    }
+    try {
+      await refreshAll();
+    } catch (error) {
+      $("live-root").innerHTML = `<div class="warn">${esc(error.message)}</div>`;
+    }
+  }
+
+  async function refreshAll() {
+    const next = await api("/api/session");
+    if (next.meeting_no !== shownMeeting) {
+      traceLines = [];
+      shownMeeting = next.meeting_no;
+    }
+    session = next;
+    proposals = session.ready ? await api("/api/proposals") : { proposals: [] };
+    render();
+    if (session.run && session.run.status === "running") {
+      if (listening !== session.run.run_id) traceLines = [];
+      listen(session.run.run_id);
+    }
+    else if (session.run && traceLines.length === 0) {
+      try {
+        const full = await api("/api/runs/" + encodeURIComponent(session.run.run_id));
+        traceLines = (full.events || []).map(describe);
+        paintTrace();
+      } catch {
+        /* The run record can exist before its trace file does. */
+      }
+    }
+  }
+
+  function pill(ok, text) {
+    return `<span class="pill ${ok ? "" : "bad"}">${esc(text)}</span>`;
+  }
+
+  function statusPills() {
+    if (!health) {
+      $("live-status").innerHTML = '<span class="pill bad">Server offline</span>';
+      return;
+    }
+    const ollama = health.ollama || {};
+    const whisper = health.whisper || {};
+    $("live-status").innerHTML = [
+      pill(ollama.available, ollama.available ? `Ollama · ${ollama.model}` : "Ollama offline"),
+      pill(whisper.available, whisper.available ? "Whisper ready" : "Whisper unavailable"),
+    ].join("");
+  }
+
+  function speakerOptions(selected) {
+    const members = (session && session.members) || [];
+    const names = members.map((member) => member.name);
+    const extra = selected && !names.includes(selected)
+      ? `<option value="${esc(selected)}" selected>${esc(selected)}</option>`
+      : "";
+    return extra + members.map((member) => {
+      const on = member.name === selected ? " selected" : "";
+      return `<option value="${esc(member.name)}"${on}>${esc(member.name)}</option>`;
+    }).join("");
+  }
+
+  function memberRow(name, role, aliases) {
+    return `<div class="tools member"><input class="m-name grow" placeholder="Name" value="${esc(name)}"><input class="m-role grow" placeholder="Role" value="${esc(role)}"><input class="m-alias grow" placeholder="Aliases, comma separated" value="${esc(aliases)}"><button type="button" class="m-remove">Remove</button></div>`;
+  }
+
+  function render() {
+    statusPills();
+    const root = $("live-root");
+    if (!session || !session.ready) {
+      root.innerHTML = setupHtml();
+      bindSetup();
+      return;
+    }
+    root.innerHTML = liveHtml();
+    paintTrace();
+    bindLive();
+  }
+
+  function setupHtml() {
+    return `<form class="panel" id="setup-form"><h2>Session setup</h2><p class="meta">Name the project and the team. The coordinator is the only person who can approve proposals.</p><p class="meta">${esc((health.ollama && health.ollama.message) || "")}</p><p class="meta">${esc((health.whisper && health.whisper.message) || "")}</p><div id="live-error" class="warn" hidden></div><div class="tools"><input id="project-id" class="grow" placeholder="Project id" required><input id="coordinator" class="grow" placeholder="Coordinator" required><input id="meeting-date" type="date" value="${today()}" required></div><div id="member-rows" class="stack" style="margin-top:12px">${memberRow("", "", "")}${memberRow("", "", "")}</div><div class="tools" style="margin-top:12px"><button type="button" id="add-member">Add member</button><button type="submit" class="primary">Save team</button></div></form>`;
+  }
+
+  function bindSetup() {
+    $("add-member").onclick = () => {
+      $("member-rows").insertAdjacentHTML("beforeend", memberRow("", "", ""));
+      bindRemove();
+    };
+    bindRemove();
+    $("setup-form").onsubmit = async (event) => {
+      event.preventDefault();
+      const members = [...document.querySelectorAll("#member-rows .member")].map((row) => ({
+        name: row.querySelector(".m-name").value.trim(),
+        role: row.querySelector(".m-role").value.trim(),
+        aliases: row.querySelector(".m-alias").value.split(",").map((part) => part.trim()).filter(Boolean),
+      })).filter((member) => member.name || member.role);
+      try {
+        await api("/api/session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            project_id: $("project-id").value.trim(),
+            coordinator: $("coordinator").value.trim(),
+            meeting_date: $("meeting-date").value,
+            members,
+          }),
+        });
+        await refreshAll();
+      } catch (error) {
+        const box = $("live-error");
+        box.hidden = false;
+        box.textContent = error.message;
+      }
+    };
+  }
+
+  function bindRemove() {
+    document.querySelectorAll(".m-remove").forEach((button) => {
+      button.onclick = () => {
+        const rows = document.querySelectorAll("#member-rows .member");
+        if (rows.length === 1) return;
+        button.closest(".member").remove();
+      };
+    });
+  }
+
+  function liveHtml() {
+    const locked = session.locked;
+    const running = session.run && session.run.status === "running";
+    const done = session.run && session.run.status === "completed";
+    const names = session.members.map((member) => member.name).join(", ");
+    const meeting = String(session.meeting_no).padStart(2, "0");
+    return `
+      <p class="meta" id="live-error"></p>
+      <section class="panel">
+        <h2>Meeting ${meeting}</h2>
+        <p>${esc(session.project_id)} · coordinator ${esc(session.coordinator)} · ${esc(names)}</p>
+        <p class="meta">${esc(session.meeting_date)} · ${locked ? "Saved in SQLite" : "Draft, not saved until you run the agent"} · ${session.tasks.length} task${session.tasks.length === 1 ? "" : "s"}</p>
+        <p class="meta">${esc(health.ollama.message || "")}</p>
+        <p class="meta">${esc(health.whisper.message || "")}</p>
+      </section>
+      <section class="panel">
+        <h2>Audio</h2>
+        <div class="stack">
+          <div class="tools">
+            <button type="button" id="rec-btn" ${locked ? "disabled" : ""}>Record</button>
+            <select id="mic-speaker" aria-label="Microphone speaker">${speakerOptions(session.members[0] && session.members[0].name)}</select>
+            <span class="meta" id="rec-state">Browser microphone</span>
+          </div>
+          <form id="clip-form" class="tools">
+            <input id="clip-file" type="file" accept=".wav,.mp3,.webm,.m4a,.ogg,audio/*" ${locked ? "disabled" : ""}>
+            <select id="clip-speaker" aria-label="Upload speaker">${speakerOptions(session.members[0] && session.members[0].name)}</select>
+            <button type="submit" ${locked ? "disabled" : ""}>Upload one file</button>
+          </form>
+          <form id="track-form" class="stack">
+            <input id="track-files" type="file" accept=".wav,audio/wav" multiple ${locked ? "disabled" : ""}>
+            <div id="track-labels"></div>
+            <button type="submit" ${locked ? "disabled" : ""}>Upload speaker tracks</button>
+          </form>
+        </div>
+        <h2 style="margin-top:18px">Recordings</h2>
+        ${session.recordings.length ? session.recordings.map(recordingHtml).join("") : '<p class="meta">No audio stored yet.</p>'}
+      </section>
+      <section class="panel">
+        <h2>Transcript</h2>
+        <p class="meta">Lines are Speaker: text. Edit them before you run the agent. After the run, SQLite keeps this transcript as it was.</p>
+        <div id="lines">${session.lines.map(lineHtml).join("") || '<p class="meta">No lines yet.</p>'}</div>
+        <form id="line-form" class="tools" style="margin-top:12px">
+          <select id="new-speaker" ${locked ? "disabled" : ""}>${speakerOptions(session.coordinator)}</select>
+          <input id="new-text" class="grow" placeholder="Add a line" ${locked ? "disabled" : ""}>
+          <button type="submit" class="primary" ${locked ? "disabled" : ""}>Add line</button>
+        </form>
+      </section>
+      <section class="panel">
+        <h2>Run agent</h2>
+        <div class="tools">
+          <select id="system" aria-label="System">
+            <option value="agent">Agent</option>
+            <option value="b1">B1</option>
+            <option value="b2">B2</option>
+          </select>
+          <button type="button" id="run-agent" class="primary" ${running || done || !session.lines.length ? "disabled" : ""}>${running ? "Running…" : "Run agent"}</button>
+          ${done ? '<button type="button" id="next-meeting">Next meeting</button><input id="next-date" type="date" value="' + esc(session.meeting_date) + '">' : ""}
+        </div>
+        ${session.run && session.run.error ? `<p class="warn">${esc(session.run.error)}</p>` : ""}
+        <div class="trace" id="trace" aria-live="polite"></div>
+      </section>
+      <section class="panel">
+        <h2>Review and memory</h2>
+        <div id="proposals">${(proposals.proposals || []).map(proposalHtml).join("") || '<p class="meta">No proposals yet. Run the agent after the transcript has lines.</p>'}</div>
+        <h2 style="margin-top:18px">Task list</h2>
+        <div class="grid">${session.tasks.length ? session.tasks.map(taskHtml).join("") : '<p class="meta">No committed tasks yet.</p>'}</div>
+      </section>`;
+  }
+
+  function recordingHtml(rec) {
+    const who = rec.speaker ? `${rec.speaker} · ` : "";
+    return `<div class="clip"><div><b>${esc(rec.filename)}</b><span class="meta">${esc(who)}${esc(rec.source)} · meeting ${rec.meeting_no}</span></div><audio controls preload="none" src="${esc(rec.url)}"></audio></div>`;
+  }
+
+  function lineHtml(line) {
+    const locked = session.locked ? "disabled" : "";
+    return `<div class="t-line" data-id="${esc(line.id)}"><b>${esc(line.id)}</b><select data-speaker ${locked}>${speakerOptions(line.speaker)}</select><input data-text value="${esc(line.text)}" ${locked}><button type="button" data-save ${locked}>Save</button></div>`;
+  }
+
+  function proposalHtml(item) {
+    const validation = item.validation || {};
+    const decision = item.decision;
+    const sealed = decision === "approve" || decision === "reject";
+    const quotes = (item.evidence || []).map((quote) => `<div class="quote"><small>${esc(quote.utterance_id)} · ${esc(quote.speaker || "")}</small>${esc(quote.quote)}</div>`).join("");
+    const buttons = sealed ? "" : `<div class="tools"><button type="button" data-decision="approve">Approve</button><button type="button" data-decision="reject">Reject</button><button type="button" data-decision="defer" class="${decision === "defer" ? "on" : ""}">Defer</button></div>`;
+    const owner = item.owner ? ` · ${item.owner}` : "";
+    const due = item.due_date ? ` · due ${item.due_date}` : "";
+    const committed = item.committed ? ` · committed ${item.committed}` : "";
+    return `<article class="tile" data-proposal="${esc(item.proposal_id)}"><small>${esc(item.proposal_id)} · ${esc(item.action)}${esc(owner)}${esc(due)}</small><b>${esc(item.task_description)}</b><span class="badge ${esc(validation.status)}">${esc(validation.status || "pending")}</span> <span class="meta">${esc(validation.summary || "")}</span><div>${quotes}</div><p class="meta">${esc(decision || "Pending")}${esc(committed)}${item.note ? " · " + esc(item.note) : ""}</p>${buttons}</article>`;
+  }
+
+  function taskHtml(task) {
+    const bits = [task.owner, task.due_date, task.status, "v" + task.version].filter(Boolean).join(" · ");
+    return `<div class="tile"><small>${esc(task.task_id)}</small><b>${esc(task.description)}</b><span class="meta">${esc(bits)}</span></div>`;
+  }
+
+  function bindLive() {
+    document.querySelectorAll("[data-save]").forEach((button) => {
+      button.onclick = async () => {
+        const row = button.closest(".t-line");
+        try {
+          await api("/api/transcript/lines/" + encodeURIComponent(row.dataset.id), {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              speaker: row.querySelector("[data-speaker]").value,
+              text: row.querySelector("[data-text]").value,
+            }),
+          });
+          await refreshAll();
+        } catch (error) {
+          fail(error);
+        }
+      };
+    });
+    $("line-form").onsubmit = async (event) => {
+      event.preventDefault();
+      try {
+        await api("/api/transcript/lines", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ speaker: $("new-speaker").value, text: $("new-text").value }),
+        });
+        await refreshAll();
+      } catch (error) {
+        fail(error);
+      }
+    };
+    $("rec-btn").onclick = toggleRecording;
+    $("clip-form").onsubmit = async (event) => {
+      event.preventDefault();
+      const file = $("clip-file").files[0];
+      if (!file) return fail(new Error("Choose an audio file first."));
+      const data = new FormData();
+      data.append("file", file);
+      data.append("speaker", $("clip-speaker").value);
+      data.append("source", "upload");
+      await sendAudio("/api/audio/clip", data);
+    };
+    $("track-files").onchange = renderTrackLabels;
+    $("track-form").onsubmit = async (event) => {
+      event.preventDefault();
+      const files = [...$("track-files").files];
+      if (!files.length) return fail(new Error("Choose one .wav file per speaker."));
+      const data = new FormData();
+      const labels = [];
+      files.forEach((file, index) => {
+        data.append("files", file);
+        const select = document.querySelector(`[data-track="${index}"]`);
+        labels.push(select ? select.value : "");
+      });
+      data.append("speakers", JSON.stringify(labels));
+      await sendAudio("/api/audio/tracks", data);
+    };
+    $("run-agent").onclick = async () => {
+      traceLines = [];
+      paintTrace();
+      try {
+        await api("/api/runs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ system: $("system").value }),
+        });
+        await refreshAll();
+      } catch (error) {
+        fail(error);
+      }
+    };
+    const next = $("next-meeting");
+    if (next) {
+      next.onclick = async () => {
+        try {
+          await api("/api/meetings/next", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ meeting_date: $("next-date").value }),
+          });
+          await refreshAll();
+        } catch (error) {
+          fail(error);
+        }
+      };
+    }
+    document.querySelectorAll("[data-decision]").forEach((button) => {
+      button.onclick = async () => {
+        const card = button.closest("[data-proposal]");
+        try {
+          await api("/api/proposals/" + encodeURIComponent(card.dataset.proposal) + "/decision", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ decision: button.dataset.decision }),
+          });
+          await refreshAll();
+        } catch (error) {
+          fail(error);
+        }
+      };
+    });
+  }
+
+  function renderTrackLabels() {
+    const files = [...$("track-files").files];
+    $("track-labels").innerHTML = files.map((file, index) => {
+      const guessed = guessSpeaker(file.name);
+      return `<div class="tools"><span class="grow">${esc(file.name)}</span><select data-track="${index}" aria-label="Speaker for ${esc(file.name)}">${speakerOptions(guessed)}<option value=""${!guessed ? " selected" : ""}>From filename</option></select></div>`;
+    }).join("");
+  }
+
+  function guessSpeaker(filename) {
+    const stem = filename.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim().toLowerCase();
+    for (const member of session.members || []) {
+      const names = [member.name, ...(member.aliases || [])].map((name) => name.toLowerCase());
+      if (names.includes(stem)) return member.name;
+    }
+    return "";
+  }
+
+  async function sendAudio(path, data) {
+    try {
+      await api(path, { method: "POST", body: data });
+      await refreshAll();
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  function fail(error) {
+    const node = $("live-error");
+    if (!node) return;
+    node.textContent = error && error.message ? error.message : String(error || "");
+  }
+
+  async function toggleRecording() {
+    if (recording) {
+      recording.recorder.stop();
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      fail(new Error("This browser has no microphone API. Upload a file or type the line."));
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg"].find((type) => window.MediaRecorder && MediaRecorder.isTypeSupported(type));
+      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      const chunks = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size) chunks.push(event.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((track) => track.stop());
+        recording = null;
+        const type = recorder.mimeType || "audio/webm";
+        const extension = type.includes("ogg") ? "ogg" : "webm";
+        const blob = new Blob(chunks, { type });
+        const data = new FormData();
+        data.append("file", blob, `recording.${extension}`);
+        data.append("speaker", $("mic-speaker").value);
+        data.append("source", "microphone");
+        const state = $("rec-state");
+        if (state) state.textContent = "Browser microphone";
+        const button = $("rec-btn");
+        if (button) button.textContent = "Record";
+        await sendAudio("/api/audio/clip", data);
+      };
+      recording = { recorder, stream };
+      recorder.start();
+      $("rec-btn").textContent = "Stop";
+      $("rec-state").textContent = "Recording…";
+    } catch (error) {
+      fail(new Error(error.message || "The microphone could not be opened. Upload a file or type the line."));
+    }
+  }
+
+  function listen(runId) {
+    if (listening === runId) return;
+    if (listening) return;
+    listening = runId;
+    const source = new EventSource("/api/runs/" + encodeURIComponent(runId) + "/events");
+    source.onmessage = (event) => {
+      let data;
+      try {
+        data = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (data.stage === "stream" && data.event === "end") {
+        source.close();
+        listening = null;
+        refreshAll().catch(fail);
+        return;
+      }
+      traceLines.push(describe(data));
+      paintTrace();
+    };
+    source.onerror = () => {
+      source.close();
+      if (listening === runId) {
+        listening = null;
+        refreshAll().catch(fail);
+      }
+    };
+  }
+
+  function describe(event) {
+    const parts = [`${event.stage} · ${event.event}`];
+    if (event.route) parts.push(event.route_label || event.route);
+    if (event.reasons && event.reasons.length) parts.push(event.reasons.join(", "));
+    if (event.team_count != null) parts.push(`${event.team_count} members`);
+    if (event.task_count != null) parts.push(`${event.task_count} tasks`);
+    if (Array.isArray(event.ranked)) {
+      parts.push(event.ranked.length
+        ? event.ranked.map((row) => `${row.task_id} ${Number(row.score).toFixed(2)}`).join(", ")
+        : "no open tasks");
+    }
+    if (event.tool) parts.push(event.tool);
+    if (event.candidate_count != null) parts.push(`${event.candidate_count} candidates`);
+    if (event.latency_ms != null) parts.push(`${event.latency_ms} ms`);
+    if (event.prompt_tokens != null || event.output_tokens != null) {
+      parts.push(`${event.prompt_tokens ?? 0} in / ${event.output_tokens ?? 0} out tokens`);
+    }
+    if (event.reason) parts.push(event.reason);
+    if (event.stop_reason) parts.push(event.stop_reason);
+    if (event.proposal && event.proposal.action) {
+      parts.push(`${event.proposal.action} ${event.proposal.task_description || ""}`.trim());
+    }
+    if (event.detail) parts.push(event.detail);
+    if (event.error) parts.push(event.error);
+    return parts.join(" — ");
+  }
+
+  function paintTrace() {
+    const node = $("trace");
+    if (!node) return;
+    node.innerHTML = traceLines.length
+      ? traceLines.map((line) => `<div>${esc(line)}</div>`).join("")
+      : "<div>The trace appears here while the meeting runs: extract, match, route, agent steps, validation, latency and tokens.</div>";
+    node.scrollTop = node.scrollHeight;
+  }
+
+  $("mode-replay").onclick = () => setMode("replay");
+  $("mode-live").onclick = () => setMode("live");
+  if (location.hash === "#live") setMode("live");
+})();

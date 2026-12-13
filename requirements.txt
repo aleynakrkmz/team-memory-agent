@@ -1,0 +1,13 @@
+# Runtime dependencies for the project and the Live Mode GUI.
+# These match [project.dependencies] in pyproject.toml.
+# Optional speech packages are in requirements-audio.txt.
+# Test packages are in requirements-dev.txt.
+# When uv is installed, init_env.sh uses uv sync and uv.lock instead of this file.
+
+fastapi>=0.168.0
+ollama
+pydantic
+python-dotenv
+python-multipart>=0.0.34
+rank-bm25
+uvicorn[standard]>=0.56.0

@@ -17,6 +17,8 @@ Keeps a small team's task list correct across meetings: proposes task changes fr
 | `app/review` | Command-line review list (approval, clarification) |
 | `app/commit` | The only write path to the task list |
 | `app/store` | Append-only SQLite storage |
+| `app/web` | Live Mode server (static GUI plus the session API) |
+| `gui/` | Replay Mode and Live Mode (`index.html`) |
 | `datagen/` | Team profiles, scenario scripts, synthetic meetings, answer-key check |
 | `eval/` | Harness, simulated reviewer, scorer, baselines |
 | `prompts/` | Prompt files |
@@ -35,11 +37,50 @@ Keeps a small team's task list correct across meetings: proposes task changes fr
 
 See [KURULUM.md](KURULUM.md) (setup, Mac and Windows) and [CALISMA_DUZENI.md](CALISMA_DUZENI.md) (branch and pull-request workflow).
 
+### Fresh machine
+
+From the repository root:
+
+```bash
+./init_env.sh
+```
+
+When `uv` is installed, the script runs `uv sync`. When it is not, it falls back to `python3 -m venv .venv` and `pip install -r requirements.txt`. Python 3.12 is required. The script copies `.env.example` to `.env` only if `.env` is missing, and leaves an existing `.env` unchanged.
+
+`requirements.txt` is the runtime set (the same packages as `pyproject.toml`, including FastAPI, uvicorn, and python-multipart). Optional pieces are separate flags:
+
+| Flag | File | What it installs |
+|------|------|------------------|
+| `--with-audio` | `requirements-audio.txt` | Optional `faster-whisper`, `kokoro`, and `soundfile`. On macOS, `av==15.1.0` is pinned. |
+| `--with-dev` | `requirements-dev.txt` | `pytest` and `httpx` |
+| `--pull-model` |  | Pulls `qwen3:8b` with Ollama when Ollama is already running |
+
+Speech packages are not required to start the server or the tests. If Ollama is missing or not running, setup still finishes and prints how to start it. B1 does not need a model.
+
+If you already use uv, the same environment can be created by hand:
+
 ```bash
 uv sync
 cp .env.example .env
 uv run pytest
 ```
+
+## GUI
+
+`gui/index.html` has two modes.
+
+**Replay Mode** is the recorded demo. Open `gui/index.html` as a file, or host the `gui/` folder (GitHub Pages works). It does not call a server. Arrow keys, play, and the meeting selector stay on that page.
+
+**Live Mode** uses the local server and the project SQLite database. After setup:
+
+```bash
+source .venv/bin/activate
+python -m app.web --db data/live/memory.sqlite --port 8000
+```
+
+Open http://127.0.0.1:8000 and choose Live Mode. With uv, the same server is `uv run python -m app.web --db data/live/memory.sqlite --port 8000`.
+
+The session, audio input, trace, and review steps are described in [docs/gui_live_mode.md](docs/gui_live_mode.md).
 
 ## Running on Google Colab
 

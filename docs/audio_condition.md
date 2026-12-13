@@ -53,8 +53,10 @@ uv pip install kokoro soundfile faster-whisper
 
 Two install problems seen on macOS (12 December 2026):
 
-- `faster-whisper` 1.2.1 fails with PyAV 19 (`open() got an unexpected keyword argument 'metadata_errors'`);
-  `av==15.1.0` works.
+- PyAV: `av` 16 and newer fails to build on some Macs, and `faster-whisper` 1.2.1 fails at run time with PyAV 19
+  (`open() got an unexpected keyword argument 'metadata_errors'`). Pin the last good release first
+  (`av==15.1.0`), then install the three packages. `./init_env.sh --with-audio` does that pin on Darwin via
+  `requirements-audio.txt`.
 - espeak-ng (used by Kokoro) cuts long data paths, so a virtual environment in a deep folder fails with
   `Error processing file '.../site-packages//phontab'`. Copy `espeakng_loader/espeak-ng-data` to a short path
   (for example `~/.cache/espeak-ng-data`) and call
