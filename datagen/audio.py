@@ -169,15 +169,34 @@ def tts_project(project: Path, out: Path, synth: Callable[[str, str], list] | No
 
 
 # ---------- step 2: speech to text ----------
+PAUSE_SECONDS = 1.0           # a longer pause between two words of one track starts a new line
+
+
+def split_on_pauses(words: list[tuple[float, float, str]], pause: float = PAUSE_SECONDS) -> list[tuple]:
+    """Words (start, end, text) of one track -> lines (start, end, text), split where the speaker paused.
+    A speaker's track is silent while the others talk; whisper can join two of their lines across that silence
+    into one segment, which would put the second line at the first one's time."""
+    lines: list[list] = []
+    for start, end, text in words:
+        if lines and start - lines[-1][1] <= pause:
+            lines[-1][1] = end
+            lines[-1][2] += text
+        else:
+            lines.append([start, end, text])
+    return [(s, e, t.strip()) for s, e, t in lines if t.strip()]
+
+
 def whisper_transcriber(model: str = WHISPER_MODEL, device: str = "auto") -> Callable[[Path], list[tuple]]:
-    """Returns transcribe(wav) -> [(start, end, text)], using faster-whisper with its voice activity filter."""
+    """Returns transcribe(wav) -> [(start, end, text)], using faster-whisper with its voice activity filter and
+    word timestamps; segments are split at pauses longer than PAUSE_SECONDS (split_on_pauses)."""
     from faster_whisper import WhisperModel
     compute = "float16" if device == "cuda" else "int8"
     whisper = WhisperModel(model, device=device, compute_type=compute)
 
     def transcribe(path: Path):
-        segments, _ = whisper.transcribe(str(path), language="en", vad_filter=True, beam_size=5)
-        return [(s.start, s.end, s.text.strip()) for s in segments]
+        segments, _ = whisper.transcribe(str(path), language="en", vad_filter=True, beam_size=5,
+                                         word_timestamps=True)
+        return split_on_pauses([(w.start, w.end, w.word) for s in segments for w in (s.words or [])])
     return transcribe
 
 

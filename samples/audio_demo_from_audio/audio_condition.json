@@ -1,0 +1,62 @@
+{
+  "project_id": "audio_demo",
+  "condition": "audio",
+  "stt": "faster-whisper small.en",
+  "meetings": [
+    {
+      "meeting": 1,
+      "original_lines": 6,
+      "audio_lines": 6,
+      "line_map": {
+        "L1": [
+          "L1"
+        ],
+        "L2": [
+          "L2"
+        ],
+        "L3": [
+          "L3"
+        ],
+        "L4": [
+          "L4"
+        ],
+        "L5": [
+          "L5"
+        ],
+        "L6": [
+          "L6"
+        ]
+      },
+      "events_without_evidence": []
+    },
+    {
+      "meeting": 2,
+      "original_lines": 7,
+      "audio_lines": 7,
+      "line_map": {
+        "L1": [
+          "L1"
+        ],
+        "L2": [
+          "L2"
+        ],
+        "L3": [
+          "L3"
+        ],
+        "L4": [
+          "L4"
+        ],
+        "L5": [
+          "L5"
+        ],
+        "L6": [
+          "L6"
+        ],
+        "L7": [
+          "L7"
+        ]
+      },
+      "events_without_evidence": []
+    }
+  ]
+}

@@ -16,6 +16,7 @@ from datagen.audio import (  # noqa: E402
     place_lines,
     remap_evidence,
     segments_to_lines,
+    split_on_pauses,
     stt_project,
     tts_project,
     voice_for,
@@ -110,6 +111,13 @@ def test_merged_and_lost_lines_move_the_evidence(tmp_path):
     assert len(heard.utterances) < len(meeting.utterances)
     line_map = json.loads((merged / "audio_condition.json").read_text())["meetings"][0]["line_map"]
     assert any(len(set(v)) == 1 and v for v in line_map.values())
+
+
+def test_words_are_split_into_lines_at_long_pauses():
+    # Whisper joined two lines of one speaker across 9 s of silence (seen with the real model on samples/audio_demo).
+    words = [(0.0, 0.4, " Quick"), (0.42, 1.2, " updates please."), (11.6, 12.0, " Fine,"), (12.1, 13.1, " the 11th.")]
+    assert split_on_pauses(words) == [(0.0, 1.2, "Quick updates please."), (11.6, 13.1, "Fine, the 11th.")]
+    assert split_on_pauses([]) == []
 
 
 def test_tts_refuses_a_folder_that_exists(tmp_path):
