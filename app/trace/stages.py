@@ -156,6 +156,21 @@ def trace_skipped(stage: str, reason: str) -> None:
     tracer.emit(stage, "skipped", reason=reason)
 
 
+def trace_agent_skipped(candidate_index: int, *, ablation: str, reason: str, outcome: str = "unresolved") -> None:
+    """One hard case that A1 did not send into the agent loop."""
+    tracer = current_tracer()
+    if tracer is None:
+        return
+    tracer.emit(
+        "agent",
+        "skipped",
+        candidate_index=candidate_index,
+        ablation=ablation,
+        outcome=outcome,
+        reason=reason,
+    )
+
+
 def trace_validation_result(result: Any, *, proposal_id: str | None = None, when: str = "pipeline") -> None:
     tracer = current_tracer()
     if tracer is None:

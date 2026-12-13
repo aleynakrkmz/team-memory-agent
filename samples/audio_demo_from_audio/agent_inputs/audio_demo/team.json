@@ -1,0 +1,21 @@
+{
+  "project_id": "audio_demo",
+  "coordinator": "Selin",
+  "members": [
+    {
+      "name": "Emre",
+      "role": "backend",
+      "aliases": []
+    },
+    {
+      "name": "Deniz",
+      "role": "frontend",
+      "aliases": []
+    },
+    {
+      "name": "Selin",
+      "role": "coordinator",
+      "aliases": []
+    }
+  ]
+}

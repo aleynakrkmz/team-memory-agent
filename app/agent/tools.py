@@ -2,8 +2,12 @@
 
 propose_update builds a `ProposedUpdate` for validate and review. abstain and
 escalate end the case. The other four tools only read `MemoryReader`.
+
+An ablation may hide search or clarification. The default schema and the
+default tool list stay the full set.
 """
 
+import copy
 import json
 import re
 from dataclasses import dataclass
@@ -77,6 +81,38 @@ TOOL_JSON_SCHEMA: dict[str, Any] = {
 }
 
 _SKIP = {"tool", "name", "arguments"}
+
+
+def tool_json_schema(disabled: frozenset[str] | None = None) -> dict[str, Any]:
+    """Schema offered to the model. The full schema object when nothing is disabled."""
+    blocked = frozenset(disabled or ())
+    if not blocked.intersection(TOOL_NAMES):
+        return TOOL_JSON_SCHEMA
+    schema = copy.deepcopy(TOOL_JSON_SCHEMA)
+    schema["properties"]["tool"]["enum"] = [name for name in TOOL_NAMES if name not in blocked]
+    return schema
+
+
+def named_tool(raw: str) -> str | None:
+    """Tool name in a reply, even when the rest of the call is not usable."""
+    try:
+        data = json.loads(_json_text(raw))
+    except (json.JSONDecodeError, ValueError):
+        return None
+    if isinstance(data, list):
+        if len(data) != 1 or not isinstance(data[0], dict):
+            return None
+        data = data[0]
+    if not isinstance(data, dict):
+        return None
+    tool_name = data.get("tool", data.get("name"))
+    if not isinstance(tool_name, str) or not tool_name.strip():
+        return None
+    return tool_name.strip()
+
+
+def disabled_tool_message(name: str) -> str:
+    return f"{name} is disabled for this ablation"
 
 
 class ToolError(Exception):
@@ -197,7 +233,10 @@ def run_tool(
     prior_steps: list[AgentStep],
     *,
     default_max_results: int,
+    disabled: frozenset[str] | None = None,
 ) -> ToolOutcome:
+    if disabled and name in disabled:
+        raise ToolError(disabled_tool_message(name))
     if name == "search_meetings":
         assert isinstance(parsed, SearchCall)
         limit = parsed.max_results or default_max_results
