@@ -50,3 +50,47 @@ create plus assign duplicated the create (evaluation, fix 3, reverted):
 
 The prompt is ready for dev set v1, both modes, before the freeze. That run is not done in this change. Do not
 treat B2's F1 as the extractor's F1.
+
+## 15 December regression and fix
+
+Dev set v1 on 15 December 2026, after PR #38 (merged 13 December, the only change to extraction since 7 December).
+Change F1, carry-forward / reset-to-gold:
+
+| System | Change F1 |
+|---|---|
+| B1 | 0.607 / 0.701 (unchanged) |
+| B2 | 0.676 / 0.710 |
+| Agent | 0.340 / 0.392 |
+
+Before #38 the agent was 0.592 / 0.670. The eval lead's diagnosis: extraction leaves `owner` and `due_phrase`
+null on new tasks. A line such as "Ayşe, search filters are yours, by Thursday" became a create with no owner
+and no due date. 58 of 134 expected changes were wrong for that reason. These figures are that dev run. No new
+F1 was measured for this fix.
+
+`app/extract/` and the router were not part of #38 and do not clear a stated owner or deadline. The parser
+copies both fields through (a blank string becomes null). A create may keep them null when the meeting did not
+state them. The drop is in the prompt #38 wrote:
+
+- The owner rule said the owner is who the task is "given to or who accepts it", with the only illustration a
+  question plus "Sure.", and it ended on "Use null when nobody takes it". A direct gift with no acceptance
+  line can be read as nobody taking it, so owner stays null.
+- `due_phrase` said "Use null for assign, complete and cancel" and told create to look past the first line. It
+  did not say to copy a deadline that is already in the line that gives the task. B2 v2 still says null only
+  when no deadline was stated.
+- The only worked example was a complete with `owner` and `due_phrase` both null. The pre-#38 prompt had no
+  JSON example, and its create line still said a task given to someone in the same breath keeps that person
+  as owner.
+
+The fix keeps the #38 rules that are still wanted: short titles, copy the list title for an existing task,
+loose match to a listed row, one create and no extra assign, and verbatim quotes. The create line states the
+case first and in the positive. A new task given to a named person, or taken by that person, has that person
+as owner even without an acceptance, including when other tasks are already listed, and a deadline said for
+it is copied into `due_phrase`. The owner and due_phrase null lines stay as they were before #38: null when
+nobody was named, and null when no deadline was stated. The all-null complete example is not kept.
+
+A worked create with owner and due_phrase filled was tried on `samples/demo` with `qwen3:8b` (thinking off,
+temperature 0). That check is not an F1, and the development set is not in this checkout. With the example,
+new tasks came out as an assign plus a set_due_date instead of one create, so the shipped prompt has no JSON
+example. The same check, without that example, filled owner and due_phrase on the creates in demo meetings 1
+and 2. If a later dev run still drops owners and dates, restore `prompts/extract.md` from the parent of #38
+(`5783dc1`).
