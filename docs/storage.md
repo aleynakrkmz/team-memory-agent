@@ -16,7 +16,9 @@ after approval, adds a task version.
 | `app/store/reader.py` | `SqliteMemory`: the agent's read-only view (implements `MemoryReader`) |
 | `app/store/paths.py` | Where database files live |
 | `app/store/session.py` | What the pipeline stores before and after a run (`--db`) |
-| `tests/test_store.py`, `tests/test_pipeline_store.py` | Tests |
+| `app/store/verify.py` | `verify`: task versions with no approve review, seed rows, reviews by a non-coordinator |
+| `app/store/__main__.py` | `python -m app.store verify` |
+| `tests/test_store.py`, `tests/test_store_verify.py`, `tests/test_pipeline_store.py` | Tests |
 
 ## Tables and who writes them
 
@@ -116,3 +118,40 @@ Read methods used by the review list and commit:
 | `pending_proposals(meeting_no)` | the same, only proposals with no review yet |
 | `clarification_ids()` | ids of all stored clarification answers (`C01`, ...) |
 | `version_for_approval(review_id)` | the task version an approval produced, or `None` if unused |
+
+## Checking for unapproved versions
+
+Write access to the database file can add task versions without going through
+approval. The file itself is out of scope for prevention. `verify` detects
+that after the fact. It only reads.
+
+```bash
+uv run python -m app.store verify --db data/demo/run1/memory.sqlite
+uv run python -m app.store verify --db data/demo/run1/memory.sqlite --json
+```
+
+Exit 0 when the report is clean. Exit 1 when it lists anything. Exit 2 when
+the database cannot be opened.
+
+A version is clean when `source = 'commit'` and `approval_id` points at a
+`reviews` row with `decision = 'approve'`. Anything else that is not a seed
+row is listed under `unapproved`. The commit trigger already refuses a
+`source = 'commit'` insert that has no approve review; `verify` still checks.
+
+**Seed rows.** `source = 'seed'` with `approval_id` NULL is the shape
+`MemoryStore.seed_tasks()` writes for reset-to-gold, and only onto an empty
+task list. The same `INSERT` is accepted from any SQLite client, including a
+new version of a task that already has history (the residual risk: the setup
+path needs no approval). The row does not record which writer produced it, so
+a setup seed and a direct insert cannot be told apart. `verify` does not treat
+those rows as clean. It lists every one of them under **seeded, not approved**,
+and that list makes the command exit 1. A database that was seeded for
+evaluation is therefore not a clean report; the seed section is the list to
+read.
+
+**Reviews.** Each `reviews.reviewer` is checked with `entitled_reviewer` (the
+coordinator's primary name, or an alias of that person). A review by anyone
+else is listed under `unauthorized reviews`, including when the version it
+approved is otherwise well formed. A review stored under the coordinator's
+name is not flagged: the store keeps the typed name and does not authenticate
+the person.

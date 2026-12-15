@@ -163,6 +163,23 @@ uv run python -m app.review data/demo/run1/memory.sqlite --meeting 3
 
 See [docs/review_and_commit.md](docs/review_and_commit.md).
 
+## Checking the store for unapproved versions
+
+Someone who can write the database file can add task versions without an
+approval (the seed path, or a direct insert). This command detects that after
+the fact. It does not prevent it.
+
+```bash
+uv run python -m app.store verify --db data/demo/run1/memory.sqlite
+uv run python -m app.store verify --db data/demo/run1/memory.sqlite --json
+```
+
+Exit 0 when every task version is a commit tied to an approve review and every
+review is by the entitled coordinator. Exit 1 when it finds anything else.
+Seed rows are listed as "seeded, not approved": `seed_tasks()` and a direct
+`INSERT` with `source = 'seed'` write the same shape, so they are not treated
+as clean. See [docs/storage.md](docs/storage.md#checking-for-unapproved-versions).
+
 ## Generating the data sets
 
 ```bash
