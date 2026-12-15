@@ -179,6 +179,55 @@ def _r(x):
     return None if x is None else round(x, 3)
 
 
+def workload_accuracy(system: list[TaskRecord], expected: dict) -> dict:
+    """Workload after a meeting (carry-forward): how many open tasks each person owns, in the system's list against
+    the key's list. A person counts if they own an open task in either list; accuracy is the share of them whose
+    count is the same, and `abs_error` sums the differences."""
+    sys_counts = Counter(t.owner for t in system if t.owner and t.status.value == "open")
+    gold_counts = Counter(g["owner"] for g in expected.values() if g.get("owner") and g["status"] == "open")
+    people = sorted(set(sys_counts) | set(gold_counts))
+    same = sum(sys_counts[p] == gold_counts[p] for p in people)
+    return {"accuracy": _r(same / len(people)) if people else None, "people": len(people), "same": same,
+            "abs_error": sum(abs(sys_counts[p] - gold_counts[p]) for p in people),
+            "by_person": {p: {"system": sys_counts[p], "key": gold_counts[p]} for p in people}}
+
+
+def _title_words(text: str) -> set[str]:
+    """Words of a task title the simulated coordinator listens for (the same rule as `simulated_answers`)."""
+    return {w for w in tokenize(text) if len(w) >= 4}
+
+
+def clarification_scores(questions: dict[int, list[str]], scenario: dict, rows: list[Row]) -> dict:
+    """Asking precision, asking recall and resolution rate.
+
+    A change needs a question when the key leaves its owner open on purpose (`ambiguity == "owner"`); only the
+    coordinator can answer it. A question is about such a change when it names a word of the task's title, in the
+    same meeting: the rule the simulated coordinator uses to answer.
+
+    - asking precision: questions about a change that needed one / all questions asked
+    - asking recall: changes that needed a question and got one / changes that needed one
+    - resolution rate: of the changes that got a question, those whose change was then scored correct
+    """
+    needed = [e for e in scenario["events"] if e.get("ambiguity") == "owner" and e["meeting"] in questions]
+    words = {e["event_id"]: _title_words(scenario["tasks"][e["task_id"]]["description"]) for e in needed}
+    asked_events, useful = set(), 0
+    total = 0
+    for meeting, texts in questions.items():
+        for q in texts:
+            total += 1
+            q_words = set(tokenize(q))
+            hits = [e["event_id"] for e in needed if e["meeting"] == meeting and words[e["event_id"]] & q_words]
+            useful += bool(hits)
+            asked_events.update(hits)
+    result = {r.event_id: r.result for r in rows if r.event_id}
+    resolved = sum(result.get(eid) == "correct" for eid in asked_events)
+    return {"questions": total, "questions_per_meeting": _r(total / len(questions)) if questions else None,
+            "needed": len(needed), "asked_about_needed": len(asked_events),
+            "asking_precision": _r(useful / total) if total else None,
+            "asking_recall": _r(len(asked_events) / len(needed)) if needed else None,
+            "resolution_rate": _r(resolved / len(asked_events)) if asked_events else None}
+
+
 def state_accuracy(system: list[TaskRecord], expected: dict, id_map: dict[str, str]) -> dict:
     """Compare the system's task list after a meeting with the key's expected list (carry-forward)."""
     by_gold = {id_map[t.task_id]: t for t in system if t.task_id in id_map}

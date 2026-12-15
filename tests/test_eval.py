@@ -5,7 +5,8 @@ import json
 from app.schemas import Utterance, ActionType, EvidenceQuote, EvidenceRef, EvidenceSource, ProposedUpdate, TaskRecord, UpdateFields
 from eval.b1 import extract
 from eval.harness import gold_tasks_before, load_key, run_trial, simulated_answers
-from eval.scorer import change_f1, desc_similarity, score_meeting, state_accuracy
+from eval.scorer import (Row, change_f1, clarification_scores, desc_similarity, score_meeting, state_accuracy,
+                         workload_accuracy)
 from tests.demo_support import ROOT, load_demo
 from tests.fakes import FakeLLM
 from tests.test_extract import _meeting_one_payload
@@ -226,3 +227,26 @@ def test_counts_that_were_not_recorded_are_not_measured_not_zero(tmp_path):
                     say=lambda _: None)
     (row,) = pass_table([out])
     assert row["model calls / meeting"] == "not measured" and row["tokens / meeting"] == "not measured"
+
+
+def test_workload_accuracy_counts_open_tasks_per_person():
+    scenario, _ = load_key(DEMO)
+    gold = gold_tasks_before(scenario, 3)            # the key's list after meeting 2
+    expected = scenario["expected_state"]["2"]
+    w = workload_accuracy(gold, expected)
+    assert w["accuracy"] == 1.0 and w["abs_error"] == 0
+    moved = [t.model_copy(update={"owner": "Can"}) if t.task_id == "T4" else t for t in gold]
+    w = workload_accuracy(moved, expected)            # Ali loses a task, Can gains one
+    assert w["by_person"]["Ali"] == {"system": 0, "key": 1} and w["by_person"]["Can"] == {"system": 1, "key": 0}
+    assert w["abs_error"] == 2 and w["accuracy"] < 1.0
+
+
+def test_clarification_scores():
+    scenario, _ = load_key(DEMO)                      # E10: load tests, owner left open, coordinator answers Ayşe
+    right = [Row(3, "E10", "T6", "create", 0, "create", "create", "correct")]
+    asked = {1: [], 2: [], 3: ["Who will run the load tests before the release?", "Is the login page really done?"]}
+    c = clarification_scores(asked, scenario, right)
+    assert (c["questions"], c["needed"], c["asked_about_needed"]) == (2, 1, 1)
+    assert c["asking_precision"] == 0.5 and c["asking_recall"] == 1.0 and c["resolution_rate"] == 1.0
+    silent = clarification_scores({1: [], 2: [], 3: []}, scenario, right)
+    assert silent["asking_recall"] == 0.0 and silent["asking_precision"] is None and silent["resolution_rate"] is None
