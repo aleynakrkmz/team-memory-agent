@@ -198,10 +198,14 @@ def _detail(event: dict[str, Any]) -> list[str]:
     if stage == "review":
         version = event.get("task_version")
         version_text = "none" if version is None else str(version)
-        return [
+        line = (
             f"decision {event.get('decision')} | by {event.get('reviewer')} | "
             f"proposal {event.get('proposal_id')} | task {event.get('task_id')} version {version_text}"
-        ]
+        )
+        if event.get("blocked_override"):
+            rules = ", ".join(str(rule) for rule in (event.get("blocked_rules") or []))
+            line += f" | blocked proposal approved with explicit override ({rules})"
+        return [line]
     if stage == "commit":
         if event.get("executed"):
             return [f"committed {event.get('task_id')} version {event.get('version')}"]
