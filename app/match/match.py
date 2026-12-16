@@ -9,6 +9,10 @@ Otherwise a shorter title wins when both titles share the same words.
 A word that appears in half of the open tasks has an IDF of zero in
 rank-bm25, so it does not separate those tasks. "that API thing" then
 scores 0 against both API tasks and route sends the case to the agent.
+
+This function is the BM25 ranker. ``--matcher nomic`` or ``TMA_MATCHER=nomic``
+selects the embedding matcher in ``app.match.nomic`` instead. With the switch
+absent, the body below is what runs.
 """
 
 import re
@@ -68,6 +72,12 @@ def match_candidates(
     meeting_date: date,
 ) -> list[MatchResult]:
     """Rank open tasks for every candidate. Closed tasks are not in the index."""
+    from app.match.select import NOMIC, selected_matcher
+
+    if selected_matcher() == NOMIC:
+        from app.match.nomic import match_nomic
+
+        return match_nomic(candidates, tasks, meeting_date)
     open_tasks = [task for task in tasks if task.status == TaskStatus.open]
     tokenized = [tokenize(task.description) for task in open_tasks]
     index = _Index(tokenized)

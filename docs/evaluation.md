@@ -32,6 +32,10 @@ uv run python eval/compare.py runs/eval/*
 uv run python eval/compare.py --repeats runs/rep1 runs/rep2 runs/rep3
 ```
 
+BM25 is the matcher those commands use. An opt-in `nomic-embed-text` matcher can be compared with it on the
+development set; with the switch absent the commands above are unchanged. How to run the comparison, and why BM25
+stays the default, is in [matcher_bm25_vs_nomic.md](matcher_bm25_vs_nomic.md).
+
 Each run writes `runs/eval/<run_id>/` (git-ignored): `report.md`, `scores.json`, `rows.csv` (every expected change
 and every proposal), `run_record.json`, `previews/` (one per meeting, replayable) and the databases.
 
