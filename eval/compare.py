@@ -8,14 +8,14 @@
 Every row says the configuration, the ablation (empty for the full agent, B1, and B2), the mode, the execution
 mode and the model, so that numbers from different modes are never mixed up (a replay or mock number is not a
 live number). An ablation run is its own row (`agent_a1`, `agent_a2`, `agent_a3`), beside the agent and the baselines.
-A denied-approval run adds four counts (approvals requested, approvals denied, denied but applied, re-proposals
-after denial). A run made without that switch leaves the cells blank. The repeat table and the first-pass table
-do not gain these columns.
 
 Pooled micro F1 stays the second view. Beside it, each table reports the mean and range (min-max) of per-project
 F1: the project is the unit of analysis (contract field 4). Workload accuracy (carry-forward) and the clarification
 measures (questions asked, asking precision, asking recall, resolution rate) come from `scores.json`. A measure
 that was not stored is "not measured", never zero. A reset-to-gold run has no workload score; that cell stays empty.
+A denied-approval run adds four counts (approvals requested, approvals denied, denied but applied, re-proposals
+after denial). A run made without that switch leaves the cells blank. The repeat table and the first-pass table
+do not gain these columns.
 """
 
 from __future__ import annotations

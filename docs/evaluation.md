@@ -107,9 +107,11 @@ not approved. With the switch on, each request draws one number from `random.Ran
 and then proposal order. The request is denied when the draw is below `rate`. The same seed and the same
 requests deny the same proposals. Default seed `42`, default rate `0.2`.
 
-`eval/run_heldout.py` is not on `main` (open PR #49). This check is development-only, so it is not part of
-that runner. `eval/denial.py` is the entry point that turns the switch on. `--seed` and `--rate` there are
-the same as `--denial-seed` and `--denial-rate` on `eval/harness.py`.
+`eval/denial.py` is the entry point that turns the switch on. `--seed` and `--rate` there are the same as
+`--denial-seed` and `--denial-rate` on `eval/harness.py`. `eval/run_heldout.py` accepts the same switch
+(`--deny-approvals`), off by default, so the held-out matrix is unchanged. Use that flag only for a
+development run. The held-out command itself stays as in `docs/heldout_runbook.md`. A denial run is a
+different slot from an approve-all run, so a resume does not treat one as the other.
 
 On Colab, from the repository root (the clone in the README; check this branch out there if it is not merged
 yet). Dev set v1 is already at `datagen/out/dev`. `qwen3:8b` is already pulled. This command does not read

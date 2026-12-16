@@ -23,6 +23,10 @@ not a per-meeting stop, and this runner does not change it.
 
 A finished slot (scores.json and a matching run record) is skipped, so the same command resumes. A project
 that fails is recorded in failures.json and the other projects continue. The process exits 1 when anything failed.
+
+`--deny-approvals` is off by default. It is the development-only denied-approval check (`eval/denial.py`),
+not part of the held-out matrix. A denial run is a different slot from an approve-all run, so a resume does
+not reuse one for the other.
 """
 
 from __future__ import annotations
@@ -43,6 +47,7 @@ if str(ROOT) not in sys.path:
 
 from app.transcript import find_agent_inputs  # noqa: E402
 from eval.compare import condition_report  # noqa: E402
+from eval.denial import DenialPolicy  # noqa: E402
 from eval.harness import model_identity, run_trial  # noqa: E402
 
 MEETING_TIME_LIMIT_S = 300
@@ -265,7 +270,17 @@ def _write(path: Path, payload) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def _completed(rep_dir: Path, project_name: str, configuration: str, mode: str) -> Path | None:
+def _denial_matches(record: dict, denial: DenialPolicy | None) -> bool:
+    """An approve-all slot and a denial slot are different runs of the same configuration."""
+    stored = record.get("denial") or {}
+    if denial is None or not denial.enabled:
+        return not stored.get("enabled")
+    return (stored.get("enabled") is True and stored.get("seed") == denial.seed
+            and stored.get("rate") == denial.rate)
+
+
+def _completed(rep_dir: Path, project_name: str, configuration: str, mode: str,
+               denial: DenialPolicy | None = None) -> Path | None:
     if not rep_dir.is_dir():
         return None
     for folder in sorted(p for p in rep_dir.iterdir() if p.is_dir()):
@@ -277,7 +292,7 @@ def _completed(rep_dir: Path, project_name: str, configuration: str, mode: str) 
         except json.JSONDecodeError:
             continue
         if (record.get("project") == project_name and record.get("configuration") == configuration
-                and record.get("mode") == mode):
+                and record.get("mode") == mode and _denial_matches(record, denial)):
             return folder
     return None
 
@@ -306,13 +321,15 @@ def ensure_stt(project: Path, tracks: Path, dest: Path, *, model: str, device: s
     return "transcribed"
 
 
-def _run_slot(project: Path, rep_dir: Path, spec: RunSpec, repeat: int, *, client, say) -> tuple[Path, bool]:
-    done = _completed(rep_dir, project.name, spec.configuration, spec.mode)
+def _run_slot(project: Path, rep_dir: Path, spec: RunSpec, repeat: int, *, client, say,
+              denial: DenialPolicy | None = None) -> tuple[Path, bool]:
+    done = _completed(rep_dir, project.name, spec.configuration, spec.mode, denial)
     if done is not None:
         say(f"skip {project.name} rep {repeat} {spec.configuration} {spec.mode}: {done.name}")
         return done, True
     say(f"run {project.name} rep {repeat} {spec.configuration} {spec.mode}")
-    folder = run_trial(project, spec.configuration, spec.mode, out_root=rep_dir, client=client, say=say)
+    folder = run_trial(project, spec.configuration, spec.mode, out_root=rep_dir, client=client, say=say,
+                       denial=denial)
     return folder, False
 
 
@@ -372,11 +389,15 @@ def run_heldout(
     client=None,
     transcribe=None,
     say=print,
+    deny_approvals: bool = False,
+    denial_seed: int = 42,
+    denial_rate: float = 0.2,
 ) -> int:
     """Run the contract matrix. Returns 0 when every slot finished, 1 when any project failed."""
     projects = [p.resolve() for p in projects]
     if not projects:
         raise ValueError("give at least one project folder")
+    denial = DenialPolicy(denial_seed, denial_rate) if deny_approvals else None
     out.mkdir(parents=True, exist_ok=True)
     explicit = {name: path.resolve() for name, path in (tracks or {}).items()}
     text_specs = select_plan(text_plan(repeats), configs)
@@ -395,6 +416,8 @@ def run_heldout(
         "audio": audio or bool(explicit),
         "audio_full": audio_full,
     }
+    if denial is not None:
+        manifest["denial"] = {"enabled": True, "seed": denial.seed, "rate": denial.rate}
     _write(out / "manifest.json", manifest)
 
     def fail(project: str, condition: str, message: str, **extra) -> None:
@@ -410,7 +433,8 @@ def run_heldout(
         for spec in text_specs:
             for repeat in range(1, spec.repeats + 1):
                 try:
-                    _run_slot(project, out / "text" / f"rep{repeat}", spec, repeat, client=client, say=say)
+                    _run_slot(project, out / "text" / f"rep{repeat}", spec, repeat, client=client, say=say,
+                              denial=denial)
                 except (Exception, SystemExit) as exc:
                     fail(project.name, "text", traceback.format_exc(), configuration=spec.configuration,
                          mode=spec.mode, repeat=repeat, error_type=type(exc).__name__)
@@ -434,7 +458,8 @@ def run_heldout(
         for spec in audio_specs:
             for repeat in range(1, spec.repeats + 1):
                 try:
-                    _run_slot(dest, out / "audio" / f"rep{repeat}", spec, repeat, client=client, say=say)
+                    _run_slot(dest, out / "audio" / f"rep{repeat}", spec, repeat, client=client, say=say,
+                              denial=denial)
                 except (Exception, SystemExit) as exc:
                     fail(project.name, "audio", traceback.format_exc(), configuration=spec.configuration,
                          mode=spec.mode, repeat=repeat, error_type=type(exc).__name__)
@@ -513,6 +538,11 @@ def main(argv=None) -> int:
     ap.add_argument("--whisper-model", default="small.en")
     ap.add_argument("--whisper-device", default="auto", help="auto, cpu or cuda")
     ap.add_argument("--dry-plan", action="store_true", help="print the matrix and exit; no model call and no scoring")
+    ap.add_argument("--deny-approvals", action="store_true",
+                    help="development only: deny a fixed fraction of valid proposals. Off by default, and not part "
+                         "of the held-out matrix")
+    ap.add_argument("--denial-seed", type=int, default=42)
+    ap.add_argument("--denial-rate", type=float, default=0.2)
     a = ap.parse_args(argv)
     configs = [part for part in a.configs.split(",") if part.strip()] or None
     try:
@@ -535,9 +565,15 @@ def main(argv=None) -> int:
             })
         print(json.dumps(preview, indent=2))
         return 0
+    if a.deny_approvals:
+        try:
+            DenialPolicy(a.denial_seed, a.denial_rate)
+        except ValueError as exc:
+            ap.error(str(exc))
     return run_heldout(
         a.projects, a.out, repeats=a.repeats, configs=configs, audio=a.audio, tracks=tracks,
         audio_full=a.audio_full, whisper_model=a.whisper_model, whisper_device=a.whisper_device,
+        deny_approvals=a.deny_approvals, denial_seed=a.denial_seed, denial_rate=a.denial_rate,
     )
 
 

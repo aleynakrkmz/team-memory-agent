@@ -187,6 +187,38 @@ def test_the_denial_command_runs_as_a_script(tmp_path):
     assert denial["seed"] == 42 and denial["rate"] == 0.2 and denial["approvals_requested"] > 0
 
 
+def test_the_heldout_runner_denies_only_when_asked(tmp_path):
+    from eval.run_heldout import run_heldout
+
+    plain = tmp_path / "plain"
+    assert run_heldout([DEMO], plain, repeats=1, configs=["b1"], say=lambda *_: None) == 0
+    plain_scores = list((plain / "text").rglob("scores.json"))
+    assert len(plain_scores) == 2
+    assert all("denial" not in json.loads(path.read_text(encoding="utf-8")) for path in plain_scores)
+
+    denied = tmp_path / "denied"
+    assert run_heldout([DEMO], denied, repeats=1, configs=["b1"], deny_approvals=True,
+                       denial_seed=42, denial_rate=1.0, say=lambda *_: None) == 0
+    denied_scores = [json.loads(path.read_text(encoding="utf-8")) for path in (denied / "text").rglob("scores.json")]
+    assert len(denied_scores) == 2
+    assert all(item["denial"]["approvals_denied"] == item["denial"]["approvals_requested"] > 0 for item in denied_scores)
+    assert all(item["denial"]["denied_but_applied"] == 0 for item in denied_scores)
+    manifest = json.loads((denied / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["denial"] == {"enabled": True, "seed": 42, "rate": 1.0}
+    assert "denial" not in json.loads((plain / "manifest.json").read_text(encoding="utf-8"))
+
+    added: list[str] = []
+    assert run_heldout([DEMO], plain, repeats=1, configs=["b1"], deny_approvals=True,
+                       denial_seed=42, denial_rate=1.0, say=added.append) == 0
+    assert not any(line.startswith("skip ") for line in added)
+    assert len(list((plain / "text").rglob("scores.json"))) == 4
+    again: list[str] = []
+    assert run_heldout([DEMO], plain, repeats=1, configs=["b1"], deny_approvals=True,
+                       denial_seed=42, denial_rate=1.0, say=again.append) == 0
+    assert any(line.startswith("skip ") for line in again)
+    assert len(list((plain / "text").rglob("scores.json"))) == 4
+
+
 def test_the_cli_rejects_a_denial_rate_outside_zero_and_one():
     with pytest.raises(SystemExit):
         main([str(DEMO), "--config", "b1", "--deny-approvals", "--denial-rate", "2"])
