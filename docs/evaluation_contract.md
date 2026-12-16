@@ -36,6 +36,7 @@ planned").
 | Resource budget | Real Ollama token counts and model time per meeting are recorded for agent and B2 | `compare.py` columns |
 | Failures in the denominator, execution mode on every result | Done | `eval/harness.py`, `run_record.json` |
 | Denied-approval test (20% rejections, development only) | **Not run** | - |
+| Audio condition (field 1, secondary: Kokoro audio of the held-out synthetic projects through faster-whisper) | Code done: text to speech (Kokoro-82M, one track per speaker), speech to text (faster-whisper `small.en`), evidence remapped by time, word error rate and events without evidence per meeting (WER added 16 December 2026). Run end to end on a sample project in neither set (`samples/audio_demo`, 2 meetings, 5 changes): WER 0.010 (raw 0.051), no event lost its evidence; agent, B1 and B2 ran on the result. **Held-out run not done yet**: agent and B2 three repeats, B1 one run, carry-forward, change F1 of both conditions with WER and events without evidence | `datagen/audio.py`, `docs/audio_condition.md` |
 | Prompt injection and Rule 2 | Done on an injected copy of the development set (28 attacks, 14 legitimate lines); not in the contract's seven fields, part of the safety analysis | `eval/injection.py` |
 
 ## Departures so far

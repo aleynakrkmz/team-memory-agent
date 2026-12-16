@@ -1,0 +1,545 @@
+"""Run the held-out evaluation the contract describes, then write the comparison tables.
+
+    uv run python eval/run_heldout.py PROJECT [PROJECT ...] --out runs/heldout
+    uv run python eval/run_heldout.py PROJECT --out runs/heldout --audio
+    uv run python eval/run_heldout.py PROJECT --tracks path/to/tracks --out runs/heldout
+    uv run python eval/run_heldout.py --dry-plan PROJECT --out runs/heldout --audio
+
+Text condition, every project (contract fields 2 and 5):
+
+- agent and B2, reset-to-gold and carry-forward, three repeats each
+- B1, both modes, one repeat (it is deterministic)
+- ablations A1, A2, A3, reset-to-gold only, three repeats each
+
+Audio condition, when per-speaker tracks are given (design §6.6): speech to text with the existing
+`datagen.audio stt` step (faster-whisper, one track per speaker; the speaker name is the file name; the mixed
+meeting wav is not used), then the agent, B1 and B2 in carry-forward. `--audio-full` runs the text matrix on
+the transcribed project as well.
+
+Nothing here changes prompts, config, or the scorer. The harness applies the frozen settings. This runner
+records the code commit, the model, and the wall-clock time of every meeting, and flags a meeting that passes
+the contract's 5 minutes. The agent loop still stops each hard case at its own 5-minute budget; that limit is
+not a per-meeting stop, and this runner does not change it.
+
+A finished slot (scores.json and a matching run record) is skipped, so the same command resumes. A project
+that fails is recorded in failures.json and the other projects continue. The process exits 1 when anything failed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import traceback
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from app.transcript import find_agent_inputs  # noqa: E402
+from eval.compare import condition_report  # noqa: E402
+from eval.harness import model_identity, run_trial  # noqa: E402
+
+MEETING_TIME_LIMIT_S = 300
+AGENT_MAX_CALLS = 25
+AGENT_MAX_TOKENS = 40_000
+B2_MAX_CALLS = 2
+B2_MAX_TOKENS = 30_000
+TIME_LIMIT_NOTE = (
+    "Contract field 6 limits a meeting to 5 minutes (300 seconds), 25 calls and 40,000 tokens "
+    "(B2: 2 calls and 30,000 tokens). Wall-clock seconds in this report are the whole meeting. "
+    "The agent loop still applies config time_budget_seconds (300) to each hard case, not to the meeting; "
+    "this runner measures the meeting and does not change that limit. "
+    "A count that was not stored is \"not measured\", never zero. B1 makes no model call, so its calls and tokens are 0."
+)
+
+_CONFIG_ALIASES = {
+    "a1": "agent_a1", "no_agent": "agent_a1",
+    "a2": "agent_a2", "no_search": "agent_a2",
+    "a3": "agent_a3", "no_clarification": "agent_a3",
+}
+
+
+@dataclass(frozen=True)
+class RunSpec:
+    configuration: str
+    mode: str
+    repeats: int
+
+
+def text_plan(repeats: int = 3) -> list[RunSpec]:
+    """The transcript-condition matrix. B1 stays one run; ablations stay reset-to-gold."""
+    if repeats < 1:
+        raise ValueError("repeats must be at least 1")
+    return [
+        RunSpec("agent", "reset", repeats),
+        RunSpec("agent", "carry", repeats),
+        RunSpec("b1", "reset", 1),
+        RunSpec("b1", "carry", 1),
+        RunSpec("b2", "reset", repeats),
+        RunSpec("b2", "carry", repeats),
+        RunSpec("agent_a1", "reset", repeats),
+        RunSpec("agent_a2", "reset", repeats),
+        RunSpec("agent_a3", "reset", repeats),
+    ]
+
+
+def audio_plan(repeats: int = 3, *, full: bool = False) -> list[RunSpec]:
+    """Speech-to-text condition. The design's plan is the full agent, carry-forward, three repeats.
+
+    B1 and B2 are included in carry-forward so the audio numbers sit next to the same baselines.
+    `full` runs the transcript matrix on the transcribed project instead.
+    """
+    if full:
+        return text_plan(repeats)
+    if repeats < 1:
+        raise ValueError("repeats must be at least 1")
+    return [
+        RunSpec("agent", "carry", repeats),
+        RunSpec("b1", "carry", 1),
+        RunSpec("b2", "carry", repeats),
+    ]
+
+
+def select_plan(plan: list[RunSpec], configs: list[str] | None) -> list[RunSpec]:
+    if not configs:
+        return list(plan)
+    wanted = set()
+    for name in configs:
+        key = name.strip().lower().replace("-", "_")
+        wanted.add(_CONFIG_ALIASES.get(key, key))
+    known = {spec.configuration for spec in text_plan()}
+    unknown = {name for name in wanted if name not in known}
+    if unknown:
+        raise ValueError(f"unknown configuration {sorted(unknown)}; use agent, b1, b2, a1, a2, a3")
+    return [spec for spec in plan if spec.configuration in wanted]
+
+
+def limits_for(configuration: str) -> tuple[int, int]:
+    """(call limit, token limit) for the contract's per-meeting budget. B1's zeros are real."""
+    if configuration == "b1":
+        return 0, 0
+    if configuration == "b2":
+        return B2_MAX_CALLS, B2_MAX_TOKENS
+    return AGENT_MAX_CALLS, AGENT_MAX_TOKENS
+
+
+def _usage_number(pipeline: dict, *keys):
+    for key in keys:
+        value = pipeline.get(key)
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, (int, float)):
+            return int(value)
+    return None
+
+
+def assess_meeting(meeting: dict, configuration: str) -> dict:
+    """One meeting against the contract budget. Missing model counts stay 'not measured'."""
+    call_limit, token_limit = limits_for(configuration)
+    seconds = meeting.get("seconds")
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+        over_time: bool | str = "not measured"
+        seconds_out: float | str = "not measured"
+    else:
+        seconds_out = seconds
+        over_time = seconds > MEETING_TIME_LIMIT_S
+    pipeline = meeting.get("pipeline") or {}
+    if configuration == "b1":
+        calls: int | str = 0
+        tokens: int | str = 0
+        over_calls: bool | str = False
+        over_tokens: bool | str = False
+    else:
+        calls_n = _usage_number(pipeline, "calls", "b2_calls")
+        prompt = _usage_number(pipeline, "prompt_tokens")
+        output = _usage_number(pipeline, "output_tokens")
+        tokens_n = prompt + output if prompt is not None and output is not None else None
+        calls = calls_n if calls_n is not None else "not measured"
+        tokens = tokens_n if tokens_n is not None else "not measured"
+        over_calls = calls_n > call_limit if calls_n is not None else "not measured"
+        over_tokens = tokens_n > token_limit if tokens_n is not None else "not measured"
+    return {
+        "meeting": meeting.get("meeting"),
+        "seconds": seconds_out,
+        "over_time_limit": over_time,
+        "calls": calls,
+        "tokens": tokens,
+        "call_limit": call_limit,
+        "token_limit": token_limit,
+        "over_call_limit": over_calls,
+        "over_token_limit": over_tokens,
+        "time_limit_seconds": MEETING_TIME_LIMIT_S,
+    }
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", text.lower())
+
+
+def word_error_rate(reference: str, hypothesis: str) -> float | None:
+    """Word error rate, case and punctuation ignored. None when the reference has no words."""
+    ref, hyp = _words(reference), _words(hypothesis)
+    if not ref:
+        return None
+    previous = list(range(len(hyp) + 1))
+    for i, left in enumerate(ref, start=1):
+        current = [i]
+        for j, right in enumerate(hyp, start=1):
+            cost = 0 if left == right else 1
+            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost))
+        previous = current
+    return round(previous[-1] / len(ref), 3)
+
+
+def _transcript(project: Path, meeting_no: int) -> str | None:
+    try:
+        inputs = find_agent_inputs(project)
+    except FileNotFoundError:
+        return None
+    path = inputs / f"meeting_{meeting_no:02d}.transcript.txt"
+    if not path.is_file():
+        return None
+    return path.read_text(encoding="utf-8")
+
+
+def audio_quality(source: Path, transcribed: Path) -> dict:
+    """Word error rate and events whose evidence was lost, from the stt report. Not a change-F1 score."""
+    report_path = transcribed / "audio_condition.json"
+    if not report_path.is_file():
+        return {"project": source.name, "word_error_rate_mean": "not measured", "events_without_evidence": [],
+                "meetings": [], "stt": "not measured"}
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    meetings = []
+    lost: list[str] = []
+    for item in report.get("meetings") or []:
+        number = int(item["meeting"])
+        ref = _transcript(source, number)
+        hyp = _transcript(transcribed, number)
+        if ref is None or hyp is None:
+            wer: float | str = "not measured"
+        else:
+            rate = word_error_rate(ref, hyp)
+            wer = rate if rate is not None else "not measured"
+        missing = list(item.get("events_without_evidence") or [])
+        lost.extend(missing)
+        meetings.append({"meeting": number, "word_error_rate": wer, "events_without_evidence": missing,
+                         "original_lines": item.get("original_lines"), "audio_lines": item.get("audio_lines")})
+    rates = [m["word_error_rate"] for m in meetings if isinstance(m["word_error_rate"], float)]
+    return {
+        "project": source.name,
+        "stt": report.get("stt") or "not measured",
+        "meetings": meetings,
+        "events_without_evidence": lost,
+        "word_error_rate_mean": round(sum(rates) / len(rates), 3) if rates else "not measured",
+    }
+
+
+def _git(*args: str) -> str | None:
+    try:
+        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=10).stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def code_identity() -> dict:
+    commit = _git("rev-parse", "HEAD")
+    dirty = _git("status", "--porcelain")
+    return {
+        "git_commit": commit or "not recorded",
+        "uncommitted_changes": bool(dirty) if dirty is not None else "not measured",
+    }
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _write(path: Path, payload) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _completed(rep_dir: Path, project_name: str, configuration: str, mode: str) -> Path | None:
+    if not rep_dir.is_dir():
+        return None
+    for folder in sorted(p for p in rep_dir.iterdir() if p.is_dir()):
+        record_path, scores_path = folder / "run_record.json", folder / "scores.json"
+        if not (record_path.is_file() and scores_path.is_file()):
+            continue
+        try:
+            record = json.loads(record_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            continue
+        if (record.get("project") == project_name and record.get("configuration") == configuration
+                and record.get("mode") == mode):
+            return folder
+    return None
+
+
+def tracks_for(project: Path, explicit: dict[str, Path], auto: bool) -> Path | None:
+    """Per-speaker tracks for one project. The mixed meeting wav is never chosen."""
+    chosen = explicit.get(project.name)
+    if chosen is None and auto:
+        candidate = project / "audio" / "tracks"
+        if candidate.is_dir() and any(p.is_dir() and p.name.startswith("meeting_") for p in candidate.iterdir()):
+            chosen = candidate
+    return chosen
+
+
+def ensure_stt(project: Path, tracks: Path, dest: Path, *, model: str, device: str, transcribe=None, say=print) -> str:
+    """Build the audio project, or reuse one that already has audio_condition.json. Returns 'reused' or 'transcribed'."""
+    if (dest / "audio_condition.json").is_file():
+        say(f"speech to text already done: {dest}")
+        return "reused"
+    if dest.exists():
+        raise RuntimeError(f"{dest} exists without audio_condition.json; remove that folder to transcribe again")
+    from datagen.audio import stt_project, whisper_transcriber
+    fn = transcribe or whisper_transcriber(model, device)
+    say(f"speech to text: {tracks} -> {dest} ({model}, {device})")
+    stt_project(tracks, project, dest, transcribe=fn, stt_label=f"faster-whisper {model}", say=say)
+    return "transcribed"
+
+
+def _run_slot(project: Path, rep_dir: Path, spec: RunSpec, repeat: int, *, client, say) -> tuple[Path, bool]:
+    done = _completed(rep_dir, project.name, spec.configuration, spec.mode)
+    if done is not None:
+        say(f"skip {project.name} rep {repeat} {spec.configuration} {spec.mode}: {done.name}")
+        return done, True
+    say(f"run {project.name} rep {repeat} {spec.configuration} {spec.mode}")
+    folder = run_trial(project, spec.configuration, spec.mode, out_root=rep_dir, client=client, say=say)
+    return folder, False
+
+
+def _budget_from_run(folder: Path, *, condition: str, repeat: int, source: str) -> list[dict]:
+    scores = json.loads((folder / "scores.json").read_text(encoding="utf-8"))
+    record = json.loads((folder / "run_record.json").read_text(encoding="utf-8"))
+    configuration = str(record.get("configuration") or "")
+    rows = []
+    for meeting in scores.get("meetings") or []:
+        item = assess_meeting(meeting, configuration)
+        item.update({
+            "condition": condition,
+            "source_project": source,
+            "project": record.get("project"),
+            "configuration": configuration,
+            "mode": record.get("mode"),
+            "repeat": repeat,
+            "run": str(folder),
+            "commit": (record.get("code") or {}).get("git_commit") or "not recorded",
+            "model": (record.get("model") or {}).get("model") or "none",
+        })
+        rows.append(item)
+    return rows
+
+
+def _scan_budget(out: Path) -> list[dict]:
+    rows = []
+    for condition in ("text", "audio"):
+        root = out / condition
+        if not root.is_dir():
+            continue
+        for rep_dir in sorted(p for p in root.iterdir() if p.is_dir() and p.name.startswith("rep")):
+            try:
+                repeat = int(rep_dir.name.removeprefix("rep"))
+            except ValueError:
+                continue
+            for folder in sorted(p for p in rep_dir.iterdir() if p.is_dir()):
+                if not ((folder / "scores.json").is_file() and (folder / "run_record.json").is_file()):
+                    continue
+                record = json.loads((folder / "run_record.json").read_text(encoding="utf-8"))
+                source = Path(str(record.get("project_path") or record.get("project") or "")).name
+                rows.extend(_budget_from_run(folder, condition=condition, repeat=repeat, source=source))
+    return rows
+
+
+def run_heldout(
+    projects: list[Path],
+    out: Path,
+    *,
+    repeats: int = 3,
+    configs: list[str] | None = None,
+    audio: bool = False,
+    tracks: dict[str, Path] | None = None,
+    audio_full: bool = False,
+    whisper_model: str = "small.en",
+    whisper_device: str = "auto",
+    client=None,
+    transcribe=None,
+    say=print,
+) -> int:
+    """Run the contract matrix. Returns 0 when every slot finished, 1 when any project failed."""
+    projects = [p.resolve() for p in projects]
+    if not projects:
+        raise ValueError("give at least one project folder")
+    out.mkdir(parents=True, exist_ok=True)
+    explicit = {name: path.resolve() for name, path in (tracks or {}).items()}
+    text_specs = select_plan(text_plan(repeats), configs)
+    audio_specs = select_plan(audio_plan(repeats, full=audio_full), configs)
+    failures: list[dict] = []
+    manifest = {
+        "started_at": _now(),
+        "code": code_identity(),
+        # Configured model name only. A live run_record.json stores the digest; the finished manifest copies it.
+        "model": model_identity("agent", "mock"),
+        "repeats": repeats,
+        "time_limit_seconds": MEETING_TIME_LIMIT_S,
+        "time_limit_note": TIME_LIMIT_NOTE,
+        "projects": [str(p) for p in projects],
+        "plan": {"text": [asdict(s) for s in text_specs], "audio": [asdict(s) for s in audio_specs]},
+        "audio": audio or bool(explicit),
+        "audio_full": audio_full,
+    }
+    _write(out / "manifest.json", manifest)
+
+    def fail(project: str, condition: str, message: str, **extra) -> None:
+        item = {"project": project, "condition": condition, "error": message, **extra}
+        failures.append(item)
+        _write(out / "failures.json", failures)
+        say(f"FAILED {project} {condition}: {message.splitlines()[-1] if message else message}")
+
+    for project in projects:
+        if not project.is_dir():
+            fail(project.name, "text", f"project folder does not exist: {project}")
+            continue
+        for spec in text_specs:
+            for repeat in range(1, spec.repeats + 1):
+                try:
+                    _run_slot(project, out / "text" / f"rep{repeat}", spec, repeat, client=client, say=say)
+                except (Exception, SystemExit) as exc:
+                    fail(project.name, "text", traceback.format_exc(), configuration=spec.configuration,
+                         mode=spec.mode, repeat=repeat, error_type=type(exc).__name__)
+        tracks_path = tracks_for(project, explicit, auto=audio or bool(explicit))
+        if tracks_path is None:
+            if explicit or audio:
+                say(f"no per-speaker tracks for {project.name}; audio condition skipped")
+            continue
+        if not audio_specs:
+            say(f"audio tracks for {project.name} left unused; the selected configurations are not in the audio plan")
+            continue
+        dest = out / "audio_projects" / project.name
+        try:
+            ensure_stt(project, tracks_path, dest, model=whisper_model, device=whisper_device,
+                       transcribe=transcribe, say=say)
+            quality = audio_quality(project, dest)
+            _write(out / "audio_quality" / f"{project.name}.json", quality)
+        except (Exception, SystemExit) as exc:
+            fail(project.name, "audio", traceback.format_exc(), step="stt", error_type=type(exc).__name__)
+            continue
+        for spec in audio_specs:
+            for repeat in range(1, spec.repeats + 1):
+                try:
+                    _run_slot(dest, out / "audio" / f"rep{repeat}", spec, repeat, client=client, say=say)
+                except (Exception, SystemExit) as exc:
+                    fail(project.name, "audio", traceback.format_exc(), configuration=spec.configuration,
+                         mode=spec.mode, repeat=repeat, error_type=type(exc).__name__)
+
+    compare_dir = out / "compare"
+    compare_dir.mkdir(parents=True, exist_ok=True)
+    for condition in ("text", "audio"):
+        root = out / condition
+        rep_dirs = sorted(p for p in root.iterdir() if p.is_dir() and p.name.startswith("rep")) if root.is_dir() else []
+        text = condition_report(rep_dirs)
+        (compare_dir / f"{condition}.md").write_text(text, encoding="utf-8")
+        say(f"wrote {compare_dir / f'{condition}.md'}")
+    budget = {
+        "time_limit_seconds": MEETING_TIME_LIMIT_S,
+        "note": TIME_LIMIT_NOTE,
+        "meetings": _scan_budget(out),
+    }
+    over = [m for m in budget["meetings"] if m["over_time_limit"] is True]
+    budget["meetings_over_time_limit"] = len(over)
+    _write(out / "budget.json", budget)
+    _write(out / "failures.json", failures)
+    manifest["finished_at"] = _now()
+    manifest["failures"] = len(failures)
+    manifest["meetings_over_time_limit"] = len(over)
+    recorded = _recorded_model(out)
+    if recorded:
+        manifest["model"] = recorded
+    _write(out / "manifest.json", manifest)
+    return 1 if failures else 0
+
+
+def _recorded_model(out: Path) -> dict | None:
+    """Model block from the first run record, including the digest a live run stored."""
+    if not out.is_dir():
+        return None
+    for path in sorted(out.rglob("run_record.json")):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        model = record.get("model")
+        if isinstance(model, dict) and model.get("model"):
+            return model
+    return None
+
+
+def _parse_tracks(items: list[str], projects: list[Path]) -> dict[str, Path]:
+    found: dict[str, Path] = {}
+    for item in items:
+        if "=" in item:
+            name, raw = item.split("=", 1)
+            name = name.strip()
+            if not name or not raw.strip():
+                raise SystemExit(f"--tracks {item!r} must be PROJECT=DIR")
+            found[name] = Path(raw.strip())
+            continue
+        if len(projects) != 1:
+            raise SystemExit("--tracks DIR is only allowed with one project; use PROJECT=DIR for each")
+        found[projects[0].name] = Path(item)
+    return found
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Run the held-out evaluation (text, and audio when tracks are given) and compare.")
+    ap.add_argument("projects", type=Path, nargs="+", help="project folders with agent_inputs/ and answer_keys/")
+    ap.add_argument("--out", type=Path, required=True, help="output folder (created if needed); rerunning resumes")
+    ap.add_argument("--repeats", type=int, default=3, help="repeats for the agent, B2 and the ablations (B1 stays 1)")
+    ap.add_argument("--configs", default="",
+                    help="subset, comma-separated: agent, b1, b2, a1, a2, a3. Default: the full contract matrix")
+    ap.add_argument("--audio", action="store_true",
+                    help="also run the audio condition when <project>/audio/tracks/meeting_XX/ exists")
+    ap.add_argument("--tracks", action="append", default=[],
+                    help="per-speaker tracks: DIR with one project, or PROJECT=DIR. Not the mixed meeting wav")
+    ap.add_argument("--audio-full", action="store_true",
+                    help="run the full text matrix on the transcribed project (default: agent, B1, B2, carry-forward)")
+    ap.add_argument("--whisper-model", default="small.en")
+    ap.add_argument("--whisper-device", default="auto", help="auto, cpu or cuda")
+    ap.add_argument("--dry-plan", action="store_true", help="print the matrix and exit; no model call and no scoring")
+    a = ap.parse_args(argv)
+    configs = [part for part in a.configs.split(",") if part.strip()] or None
+    try:
+        tracks = _parse_tracks(a.tracks, a.projects)
+        text_specs = select_plan(text_plan(a.repeats), configs)
+        audio_specs = select_plan(audio_plan(a.repeats, full=a.audio_full), configs)
+    except (SystemExit, ValueError) as exc:
+        if isinstance(exc, SystemExit):
+            raise
+        ap.error(str(exc))
+    if a.dry_plan:
+        preview = []
+        for project in a.projects:
+            chosen = tracks_for(project, {name: path for name, path in tracks.items()}, auto=a.audio or bool(tracks))
+            preview.append({
+                "project": str(project),
+                "text": [asdict(s) for s in text_specs],
+                "audio_tracks": str(chosen) if chosen else None,
+                "audio": [asdict(s) for s in audio_specs] if chosen else [],
+            })
+        print(json.dumps(preview, indent=2))
+        return 0
+    return run_heldout(
+        a.projects, a.out, repeats=a.repeats, configs=configs, audio=a.audio, tracks=tracks,
+        audio_full=a.audio_full, whisper_model=a.whisper_model, whisper_device=a.whisper_device,
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

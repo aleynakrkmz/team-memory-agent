@@ -38,6 +38,15 @@ uv run python eval/denial.py samples/demo --config b1 --mode carry
 uv run python eval/harness.py samples/demo --config b1 --mode carry --deny-approvals --denial-seed 42 --denial-rate 0.2
 ```
 
+## Held-out evaluation
+
+One command runs the contract matrix (agent, B1, B2, A1, A2, A3, in the modes the contract names) and writes the comparison tables, including per-project mean and range, workload accuracy, and the clarification columns. The audio condition transcribes per-speaker tracks first. How to run it, including on Colab: [docs/heldout_runbook.md](heldout_runbook.md).
+
+```bash
+uv run python eval/run_heldout.py <project> [<project> ...] --out runs/heldout
+uv run python eval/run_heldout.py <project> --tracks <per-speaker-tracks> --out runs/heldout
+```
+
 Each run writes `runs/eval/<run_id>/` (git-ignored): `report.md`, `scores.json`, `rows.csv` (every expected change
 and every proposal), `run_record.json`, `previews/` (one per meeting, replayable) and the databases.
 

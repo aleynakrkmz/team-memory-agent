@@ -11,6 +11,11 @@ live number). An ablation run is its own row (`agent_a1`, `agent_a2`, `agent_a3`
 A denied-approval run adds four counts (approvals requested, approvals denied, denied but applied, re-proposals
 after denial). A run made without that switch leaves the cells blank. The repeat table and the first-pass table
 do not gain these columns.
+
+Pooled micro F1 stays the second view. Beside it, each table reports the mean and range (min-max) of per-project
+F1: the project is the unit of analysis (contract field 4). Workload accuracy (carry-forward) and the clarification
+measures (questions asked, asking precision, asking recall, resolution rate) come from `scores.json`. A measure
+that was not stored is "not measured", never zero. A reset-to-gold run has no workload score; that cell stays empty.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ def _total(scores: dict, key: str):
 
 
 FAILED = "completed"     # any other stop reason is a failed meeting (design §3.7); it stays in the denominator
+MEETING_TIME_LIMIT_S = 300   # contract field 6: 5 minutes per meeting
 
 
 def _meeting_counts(scores: dict) -> dict:
@@ -41,6 +47,124 @@ def _meeting_counts(scores: dict) -> dict:
         "seconds": round(sum(m["seconds"] for m in ms), 1),
         "model calls": _total(scores, "calls"), "prompt tokens": _total(scores, "prompt_tokens"),
         "output tokens": _total(scores, "output_tokens"), "model seconds": _total(scores, "model_seconds"),
+    }
+
+
+def _blank(value):
+    """An empty cell. None is not printed as the word None."""
+    return "" if value is None else value
+
+
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _clarification_cells(scores: dict) -> dict:
+    clar = scores.get("clarification")
+    if not isinstance(clar, dict):
+        return {"questions asked": "", "asking precision": "", "asking recall": "", "resolution rate": ""}
+    return {
+        "questions asked": _blank(clar.get("questions")),
+        "asking precision": _blank(clar.get("asking_precision")),
+        "asking recall": _blank(clar.get("asking_recall")),
+        "resolution rate": _blank(clar.get("resolution_rate")),
+    }
+
+
+def _workload_cells(scores: dict) -> dict:
+    load = scores.get("workload")
+    if not isinstance(load, dict):
+        return {"workload accuracy": "", "workload abs error": ""}
+    return {"workload accuracy": _blank(load.get("mean_accuracy")), "workload abs error": _blank(load.get("abs_error"))}
+
+
+def _over_time(scores: dict):
+    """Meetings whose wall-clock time passed the contract's 5 minutes. Missing times are not measured."""
+    meetings = scores.get("meetings") or []
+    if any(not _number(m.get("seconds")) for m in meetings):
+        return "not measured"
+    return sum(1 for m in meetings if m["seconds"] > MEETING_TIME_LIMIT_S)
+
+
+def _mean_range(values: list[float], digits: int = 3) -> str:
+    if not values:
+        return ""
+    mean = sum(values) / len(values)
+    return f"{mean:.{digits}f} ({min(values):.{digits}f}-{max(values):.{digits}f})"
+
+
+def _per_project_f1(rs: list[dict]) -> str:
+    """Mean and min-max of per-project F1. Repeats of one project are averaged first (unweighted)."""
+    by: dict[str, list[float]] = {}
+    for r in rs:
+        f1 = r.get("f1")
+        if _number(f1):
+            by.setdefault(r["project"], []).append(float(f1))
+    if not by:
+        return ""
+    return _mean_range([sum(v) / len(v) for v in by.values()])
+
+
+def _rate_across_projects(rs: list[dict], key: str) -> str:
+    """Unweighted mean of per-project rates. A run with no clarification block makes the cell 'not measured'."""
+    if any(r.get("questions asked", "") == "" for r in rs):
+        return "not measured"
+    by: dict[str, list[float]] = {}
+    for r in rs:
+        value = r.get(key, "")
+        if _number(value):
+            by.setdefault(r["project"], []).append(float(value))
+    if not by:
+        return ""
+    return _mean_range([sum(v) / len(v) for v in by.values()])
+
+
+def _questions_sum(rs: list[dict]):
+    if any(r.get("questions asked", "") == "" for r in rs):
+        return "not measured"
+    return sum(int(r["questions asked"]) for r in rs)
+
+
+def _workload_mean(rs: list[dict], mode: str) -> str:
+    if mode != "carry":
+        return ""
+    # Both cells empty: the run did not store workload (an older scores.json). None accuracy with an abs error
+    # is a real meeting in which nobody held an open task, so that run is left out of the mean.
+    if any(r.get("workload accuracy", "") == "" and r.get("workload abs error", "") == "" for r in rs):
+        return "not measured"
+    by: dict[str, list[float]] = {}
+    for r in rs:
+        value = r.get("workload accuracy", "")
+        if _number(value):
+            by.setdefault(r["project"], []).append(float(value))
+    if not by:
+        return ""
+    return _mean_range([sum(v) / len(v) for v in by.values()])
+
+
+def _workload_abs(rs: list[dict], mode: str):
+    if mode != "carry":
+        return ""
+    if any(not _number(r.get("workload abs error", "")) for r in rs):
+        return "not measured"
+    return sum(int(r["workload abs error"]) for r in rs)
+
+
+def _over_time_sum(rs: list[dict]):
+    if any(r.get("meetings over 5 min") == "not measured" or r.get("meetings over 5 min", "") == "" for r in rs):
+        return "not measured"
+    return sum(int(r["meetings over 5 min"]) for r in rs)
+
+
+def _added_metrics(rs: list[dict], mode: str) -> dict:
+    return {
+        "f1 per project mean (min-max)": _per_project_f1(rs),
+        "workload accuracy mean (min-max)": _workload_mean(rs, mode),
+        "workload abs error": _workload_abs(rs, mode),
+        "questions asked": _questions_sum(rs),
+        "asking precision mean (min-max)": _rate_across_projects(rs, "asking precision"),
+        "asking recall mean (min-max)": _rate_across_projects(rs, "asking recall"),
+        "resolution rate mean (min-max)": _rate_across_projects(rs, "resolution rate"),
     }
 
 
@@ -98,49 +222,73 @@ def rows(folders: list[Path]) -> list[dict]:
             **_meeting_counts(scores),
             **_denial_columns(scores),
             "run": f.name,
+            **_workload_cells(scores),
+            **_clarification_cells(scores),
+            "meetings over 5 min": _over_time(scores),
         })
     return sorted(out, key=lambda x: (x["project"], x["mode"], x["configuration"], x["ablation"], x["run"]))
 
 
 def totals(table: list[dict]) -> list[dict]:
     """Micro F1 over all projects, one row per configuration, mode, execution mode and model.
-    The counts are added first and F1 is computed once, so a large project weighs more than a small one."""
-    groups: dict[tuple, list[int]] = {}
+    The counts are added first and F1 is computed once, so a large project weighs more than a small one.
+    `f1 per project mean (min-max)` is the unweighted mean of each project's F1, then the range across projects."""
+    groups: dict[tuple, list[dict]] = {}
     for r in table:
         key = (r["configuration"], r.get("ablation", ""), r["mode"], r["execution"], r["model"])
-        tp, fp, fn = (int(x) for x in r["tp/fp/fn"].split("/"))
-        g = groups.setdefault(key, [0, 0, 0, 0])
-        g[0] += tp; g[1] += fp; g[2] += fn; g[3] += 1
+        groups.setdefault(key, []).append(r)
     out = []
-    for (config, ablation, mode, execution, model), (tp, fp, fn, n) in sorted(groups.items()):
+    for (config, ablation, mode, execution, model), rs in sorted(groups.items()):
+        tp = fp = fn = 0
+        for r in rs:
+            a, b, c = (int(x) for x in r["tp/fp/fn"].split("/"))
+            tp += a; fp += b; fn += c
         p = round(tp / (tp + fp), 3) if tp + fp else None
         rc = round(tp / (tp + fn), 3) if tp + fn else None
         f1 = round(2 * tp / (2 * tp + fp + fn), 3) if tp else 0.0
         out.append({"configuration": config, "ablation": ablation, "mode": mode, "execution": execution,
-                    "model": model, "projects": n,
-                    "precision": p, "recall": rc, "f1": f1, "tp/fp/fn": f"{tp}/{fp}/{fn}"})
+                    "model": model, "projects": len(rs),
+                    "precision": p, "recall": rc, "f1": f1, "tp/fp/fn": f"{tp}/{fp}/{fn}",
+                    **_added_metrics(rs, mode)})
     return out
+
+
+def _group_rows(run_rows: list[dict]) -> dict[tuple, list[dict]]:
+    grouped: dict[tuple, list[dict]] = {}
+    for r in run_rows:
+        key = (r["configuration"], r.get("ablation", ""), r["mode"], r["execution"], r["model"])
+        grouped.setdefault(key, []).append(r)
+    return grouped
 
 
 def repeats(folders: list[Path]) -> list[dict]:
     """One folder per repeat (each holds the runs of one repeat). Micro F1 is computed per repeat over all projects,
-    then reported as mean, min and max across the repeats, per configuration and mode."""
+    then reported as mean, min and max across the repeats, per configuration and mode.
+
+    `f1 per project mean (min-max)` averages each project's F1 across the repeats that contain it, then takes the
+    mean and range of those project means. Workload and clarification use the same per-project step."""
     per: dict[tuple, list[dict]] = {}
+    per_rows: dict[tuple, list[dict]] = {}
     for folder in folders:
-        for t in totals(rows(sorted(p for p in folder.iterdir() if p.is_dir()))):
+        run_rows = rows(sorted(p for p in folder.iterdir() if p.is_dir()))
+        for t in totals(run_rows):
             per.setdefault((t["configuration"], t.get("ablation", ""), t["mode"], t["execution"], t["model"]), []).append(t)
+        for key, rs in _group_rows(run_rows).items():
+            per_rows.setdefault(key, []).extend(rs)
     out = []
     for (config, ablation, mode, execution, model), ts in sorted(per.items()):
-        def stat(key):
-            vals = [t[key] for t in ts if t[key] is not None]
+        def stat(key, rows=ts):
+            vals = [t[key] for t in rows if t[key] is not None]
             if not vals:
                 return ""
             return f"{sum(vals) / len(vals):.3f} ({min(vals):.3f}-{max(vals):.3f})"
+        flat = per_rows.get((config, ablation, mode, execution, model), [])
         out.append({"configuration": config, "ablation": ablation, "mode": mode, "execution": execution,
                     "model": model, "repeats": len(ts),
                     "projects": ts[0]["projects"], "precision mean (min-max)": stat("precision"),
                     "recall mean (min-max)": stat("recall"), "f1 mean (min-max)": stat("f1"),
-                    "tp/fp/fn per repeat": ", ".join(t["tp/fp/fn"] for t in ts)})
+                    "tp/fp/fn per repeat": ", ".join(t["tp/fp/fn"] for t in ts),
+                    **_added_metrics(flat, mode)})
     return out
 
 
@@ -192,6 +340,8 @@ def pass_table(folders: list[Path]) -> list[dict]:
             "seconds / meeting": per_meeting("seconds"),
             "failed meetings": f"{sum(r['failed meetings'] for r in rs)} / {meetings}",
             "fallbacks": sum(r["fallbacks"] for r in rs), "stopped cases": sum(r["stopped cases"] for r in rs),
+            **_added_metrics(rs, mode),
+            "meetings over 5 min": _over_time_sum(rs),
         })
     return out
 
@@ -203,6 +353,22 @@ def markdown(table: list[dict]) -> str:
     lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
     lines += ["| " + " | ".join(str(r[c]) for c in cols) + " |" for r in table]
     return "\n".join(lines) + "\n"
+
+
+def condition_report(rep_dirs: list[Path]) -> str:
+    """Per-run rows, pooled F1 with the per-project mean and range, the repeat summary, and the pass table."""
+    existing = [d for d in rep_dirs if d.is_dir()]
+    flat: list[dict] = []
+    for folder in existing:
+        flat += rows(sorted(p for p in folder.iterdir() if p.is_dir()))
+    parts = ["Per run:\n\n" + markdown(flat)]
+    if flat:
+        parts.append("Pooled micro F1, with the mean and range of per-project F1 beside it:\n\n" + markdown(totals(flat)))
+    if existing:
+        parts.append("Repeated runs (micro F1 over all projects, per repeat):\n\n" + markdown(repeats(existing)))
+        parts.append("First evaluation pass (success = expected changes found; cost and latency per meeting; "
+                     "failed meetings stay in the denominator):\n\n" + markdown(pass_table(existing)))
+    return "\n".join(parts)
 
 
 def main(argv=None) -> int:
