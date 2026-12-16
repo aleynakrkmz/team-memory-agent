@@ -6,12 +6,9 @@ The opt-in matcher is cosine similarity of Ollama embeddings, not a blend with B
 
 ## Run it (Colab)
 
-From the project directory in Colab, the same place the other `eval/harness.py` commands run. Ollama is already the one the notebooks start (`ollama serve` on `127.0.0.1:11434`). No further git is required after this checkout. The development projects are `datagen/out/dev/dev01` through `dev07`. Do not point these commands at a held-out folder.
+From the project directory in Colab, the same place the other `eval/harness.py` commands run. Ollama is already the one the notebooks start (`ollama serve` on `127.0.0.1:11434`). The flag is on `main`; no feature-branch checkout. The development projects are `datagen/out/dev/dev01` through `dev07`. Do not point these commands at a held-out folder.
 
 ```bash
-git fetch origin bahadir/nomic-optional
-git checkout bahadir/nomic-optional
-
 ollama pull nomic-embed-text
 ```
 

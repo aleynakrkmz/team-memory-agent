@@ -55,7 +55,7 @@ runs/heldout/audio/repN/<run>/
 runs/heldout/audio_projects/<name>/ the project built from the tracks
 ```
 
-`compare/text.md` is what `eval/compare.py` reports: pooled micro F1, and beside it the mean and range of per-project F1, workload accuracy (carry-forward), questions asked, asking precision, asking recall and resolution rate. Workload is empty in reset-to-gold. A measure missing from an older `scores.json` is `not measured`.
+`compare/text.md` is what `eval/compare.py` reports: pooled micro F1, and beside it the mean and range of per-project F1, workload accuracy (carry-forward), questions asked, asking precision, asking recall and resolution rate. Workload is empty in reset-to-gold. A measure missing from an older `scores.json` is `not measured`. A denied-approval run also prints four counts on the per-run rows (approvals requested, approvals denied, denied but applied, re-proposals after denial). The repeat table and the first-pass table do not gain those columns. `--deny-approvals` is off by default and is not part of the held-out matrix; leave it off for this run. The runner has no `--matcher` flag. Leave `TMA_MATCHER` unset so matching stays BM25.
 
 Word error rate ignores case and punctuation. It is the distance between the written transcript and the transcribed one, not a change-F1 score.
 
@@ -102,7 +102,7 @@ No local git. Paste each block into its own cell. *Runtime → Change runtime ty
 !pip -q install uv && uv sync --quiet
 ```
 
-To try this before it is on `main`, clone the branch instead: `git clone -q -b bahadir/heldout-runner https://github.com/aleynakrkmz/team-memory-agent`.
+The runner is on `main`. The clone above is enough.
 
 ```bash
 !apt-get -qq update > /dev/null && apt-get -qq install -y zstd pciutils > /dev/null

@@ -49,7 +49,7 @@ create plus assign duplicated the create (evaluation, fix 3, reverted):
 ## Next measurement
 
 The prompt is ready for dev set v1, both modes, before the freeze. That run is not done in this change. Do not
-treat B2's F1 as the extractor's F1.
+treat B2's F1 as the extractor's F1. The later measurement is the 16 December section below.
 
 ## 15 December regression and fix
 
@@ -64,8 +64,7 @@ Change F1, carry-forward / reset-to-gold:
 
 Before #38 the agent was 0.592 / 0.670. The eval lead's diagnosis: extraction leaves `owner` and `due_phrase`
 null on new tasks. A line such as "Ayşe, search filters are yours, by Thursday" became a create with no owner
-and no due date. 58 of 134 expected changes were wrong for that reason. These figures are that dev run. No new
-F1 was measured for this fix.
+and no due date. 58 of 134 expected changes were wrong for that reason. These figures are that 15 December run, on the prompt before PR #41. No new F1 was measured in the commit that wrote this diagnosis. The agent row 0.340 / 0.392 is not the F1 of the fix. B1 (0.607 / 0.701) and B2 (0.676 / 0.710) match the 16 December baselines below: #41 did not change B1 or `prompts/b2.md`. The measured F1 of the fix is the 16 December section.
 
 `app/extract/` and the router were not part of #38 and do not clear a stated owner or deadline. The parser
 copies both fields through (a blank string becomes null). A create may keep them null when the meeting did not
@@ -95,13 +94,20 @@ example. The same check, without that example, filled owner and due_phrase on th
 and 2. If a later dev run still drops owners and dates, restore `prompts/extract.md` from the parent of #38
 (`5783dc1`).
 
-## 16 December: open-owner changes were never asked about
+## 16 December: measured dev F1 of PR #41
 
-The 16 December development run (code `391e639`, which is PR #41) asked 3 clarification questions in 35
-meetings, and none of them were about the 8 gold changes whose owner the key leaves open. A3 (clarification
-off) therefore barely moved reset-to-gold F1 (agent 0.781, A3 0.786). Those figures are that run, recorded in
-`docs/evaluation_contract.md`. This checkout does not contain the development set, so they were not remeasured
-here.
+Gözde measured dev set v1 on 16 December 2026, code `391e639` (PR #41), three repeats, temperature 0. The three repeats gave identical rows. Pooled change F1:
+
+| Mode | Agent | B1 | B2 |
+|---|---|---|---|
+| carry-forward | 0.672 | 0.607 | 0.676 |
+| reset-to-gold | 0.781 | 0.701 | 0.710 |
+
+Ablations, reset-to-gold, same run: A1 0.777, A2 0.773, A3 0.786 (agent 0.781). These figures are that run. They are not a measurement of `main` after PR #47. This checkout does not contain the development set, so they were not remeasured here.
+
+That run asked 3 clarification questions in 35 meetings, and none of them were about the 8 gold changes whose owner the key leaves open. A3 therefore barely moved reset-to-gold F1. Those question counts are the same run, before PR #47. Asking precision, asking recall and resolution rate on the code after #47 are not measured (pending the final dev run).
+
+## Open-owner changes were never asked about on that run
 
 PR #41 did not remove the cases that should be asked about. A gold change with `ambiguity: owner` is written
 so the owner's name does not appear (`datagen/common.py`). Both the pre-#38 extractor and #41 say to leave
@@ -111,13 +117,13 @@ takes it", illustrated only by a question plus "Sure.") made a direct gift look 
 older null rule and stated the named-person case in the positive. `prompts/extract.md` is unchanged by this
 fix, so a named assignee and a stated deadline are still extracted.
 
-Asking was rare for a reason that predates #38 and #41. `prompts/agent.md` has listed `ask_clarification`
-since the loop was added (`bc64c84`) and has never said when to call it. `app/route/route.py` has, since
-`63f5f85`, treated a create with a null owner as clear (`missing_owner` is only for assign). The open-owner
+Asking was rare for a reason that predates #38 and #41. Before PR #47, `prompts/agent.md` had listed `ask_clarification`
+since the loop was added (`bc64c84`) and had never said when to call it. `app/route/route.py` had, since
+`63f5f85`, treated a create with a null owner as clear (`missing_owner` was only for assign). The open-owner
 gold changes are creates ("someone has to run load tests"). They never entered the loop, so the tool could
 not fire. The 3 questions in the 16 December run were on other hard cases. #41 can only affect that count
-indirectly, if the model invents an owner for a task nobody was given. The prompt forbids that, and this
-change does not rely on it.
+indirectly, if the model invents an owner for a task nobody was given. The prompt forbids that, and PR #47
+does not rely on the model inventing an owner.
 
 The scorer accepts either a null owner or the coordinator's answer on an open-owner change
 (`eval/scorer.py` `check_fields`). A correct null owner is already a correct field, which is why turning
@@ -139,12 +145,12 @@ What changed, and what did not:
   task has been answered, and a deadline the router already resolved is copied when the model leaves the date
   out. A3 skips the refusal and can still propose owner null.
 - `prompts/extract.md` is not changed. Plan B, if a dev re-run shows named owners or deadlines dropping again,
-  or asking recall not rising, is to revert this branch to current `main`.
+  or asking recall not rising, is to revert PR #47 (commit `e5ca1f2`) to its parent `5cf25ac`.
 
 ### Spot check on `samples/demo` (not an F1)
 
 `qwen3:8b` through Ollama, thinking off, temperature 0, the same client settings as the pipeline. Reset-style
-task list from the demo key. No held-out data. One pass on `main` (`5cf25ac`) and one pass on this change.
+task list from the demo key. No held-out data. One pass on `main` at `5cf25ac` (before PR #47) and one pass on the change that PR #47 merged. The "after" column is current `main`.
 
 | Meeting | Before (`main`) | After |
 |---|---|---|

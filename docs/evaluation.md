@@ -29,30 +29,49 @@ uv run python eval/harness.py samples/demo --config agent_a2 --mode reset
 uv run python eval/harness.py samples/demo --config agent --mode reset --ablation a3
 uv run python eval/harness.py samples/demo --config agent_a3 --mode reset
 
-# One table for all runs; mean and range over repeated runs (one folder per repeat)
+# One table for all runs. Pooled micro F1 stays. The totals and the repeat summary
+# also print: per-project F1 mean and range, workload accuracy (carry-forward;
+# empty in reset-to-gold), questions asked, asking precision, asking recall and
+# resolution rate. A measure that was not stored is "not measured", never 0.
+# A denied-approval run adds four counts on the per-run rows only (approvals
+# requested, approvals denied, denied but applied, re-proposals after denial).
+# The repeat table and the first-pass table do not gain those four columns.
+# A run without the switch leaves the denial cells blank.
 uv run python eval/compare.py runs/eval/*
 uv run python eval/compare.py --repeats runs/rep1 runs/rep2 runs/rep3
 
-# Denied-approval test (off unless requested; same switch, two entry points)
+# Denied-approval test. Off unless requested. eval/denial.py turns the switch on.
+# --seed and --rate there are --denial-seed and --denial-rate on the harness.
+# Default seed 42, default rate 0.2. eval/run_heldout.py takes --deny-approvals
+# too, off by default, and that flag is not part of the held-out matrix.
 uv run python eval/denial.py samples/demo --config b1 --mode carry
 uv run python eval/harness.py samples/demo --config b1 --mode carry --deny-approvals --denial-seed 42 --denial-rate 0.2
+
+# Matcher. BM25 is the default. --matcher nomic, or TMA_MATCHER=nomic, uses
+# nomic-embed-text (cosine similarity, not a blend with BM25). --matcher wins
+# when both are set. The flag is on eval/harness.py, python -m app.pipeline and
+# eval/audio_run.py. eval/run_heldout.py has no --matcher flag; leave
+# TMA_MATCHER unset so the held-out matrix stays BM25. B2 does not match: it
+# picks task ids in the prompt. If Ollama or nomic-embed-text is missing, a
+# nomic run stops and does not score with BM25.
+uv run python eval/harness.py samples/demo --config b1 --mode reset --matcher bm25
+uv run python eval/harness.py samples/demo --config b1 --mode reset --matcher nomic
 ```
 
-BM25 is the matcher those commands use. An opt-in `nomic-embed-text` matcher can be compared with it on the
-development set; with the switch absent the commands above are unchanged. How to run the comparison, and why BM25
-stays the default, is in [matcher_bm25_vs_nomic.md](matcher_bm25_vs_nomic.md).
+How to run BM25 against nomic on the development set, and why BM25 stays the default, is in
+[matcher_bm25_vs_nomic.md](matcher_bm25_vs_nomic.md). The comparison is implemented and not yet measured.
 
 ## Held-out evaluation
 
-One command runs the contract matrix (agent, B1, B2, A1, A2, A3, in the modes the contract names) and writes the comparison tables, including per-project mean and range, workload accuracy, and the clarification columns. The audio condition transcribes per-speaker tracks first. How to run it, including on Colab: [docs/heldout_runbook.md](heldout_runbook.md).
+One command runs the contract matrix (agent, B1, B2, A1, A2, A3, in the modes the contract names) and writes the comparison tables. Those tables are what `eval/compare.py` reports: pooled micro F1, the mean and range of per-project F1, workload accuracy on carry-forward runs, and the clarification columns (questions asked, asking precision, asking recall, resolution rate). Denial columns appear on the per-run rows only when `--deny-approvals` is passed. That switch is off by default, so the held-out matrix is unchanged; use it for a development run, not for the held-out window. The runner has no `--matcher` flag. With `TMA_MATCHER` unset the matrix stays BM25. The audio condition transcribes per-speaker tracks first. How to run it, including on Colab: [heldout_runbook.md](heldout_runbook.md).
 
 ```bash
 uv run python eval/run_heldout.py <project> [<project> ...] --out runs/heldout
 uv run python eval/run_heldout.py <project> --tracks <per-speaker-tracks> --out runs/heldout
 ```
 
-Each run writes `runs/eval/<run_id>/` (git-ignored): `report.md`, `scores.json`, `rows.csv` (every expected change
-and every proposal), `run_record.json`, `previews/` (one per meeting, replayable) and the databases.
+A harness trial writes `runs/eval/<run_id>/` (git-ignored) unless `--out` is set: `report.md`, `scores.json`, `rows.csv` (every expected change
+and every proposal), `run_record.json`, `previews/` (one per meeting, replayable) and the databases. `eval/run_heldout.py` writes under its own `--out` folder ([heldout_runbook.md](heldout_runbook.md)).
 
 ## What one trial does
 
@@ -117,8 +136,7 @@ requests deny the same proposals. Default seed `42`, default rate `0.2`.
 development run. The held-out command itself stays as in `docs/heldout_runbook.md`. A denial run is a
 different slot from an approve-all run, so a resume does not treat one as the other.
 
-On Colab, from the repository root (the clone in the README; check this branch out there if it is not merged
-yet). Dev set v1 is already at `datagen/out/dev`. `qwen3:8b` is already pulled. This command does not read
+On Colab, from the repository root (the clone in the README; the switch is on `main`). Dev set v1 is already at `datagen/out/dev`. `qwen3:8b` is already pulled. This command does not read
 held-out data.
 
 ```bash
@@ -199,8 +217,8 @@ No model. B1 reads a meeting as a conversation:
    An item about a new task is a create.
 3. The owner is the person addressed or named after "to", else the next speaker who accepts. "Let's figure out
    who later" keeps the owner open. The date is the first date phrase of the item.
-4. Then the same matching and routing as the agent. A hard case becomes a proposal on the top BM25 task only when
-   the task was merely unclear or ambiguous; otherwise it stays without a proposal (`unresolved`).
+4. Then the same matching and routing as the agent. A hard case becomes a proposal on the top task of the matcher only when
+   the task was merely unclear or ambiguous; otherwise it stays without a proposal (`unresolved`). The matcher is BM25 unless `--matcher nomic` or `TMA_MATCHER=nomic` is set.
 
 | Version | Written on | F1 on dev set v1 (reset / carry, 7 projects, 134 changes) |
 |---|---|---|
@@ -267,8 +285,8 @@ across repeats.
   not show.
 - **Unsupported proxy** (`unsupported_rate_proxy`): the share of scored proposals that cite no line the key lists
   for their event, pooled over the projects of a repeat. The 30-proposal manual check (agent, 30 committed proposals drawn with seed 773 from repeat 1's first run, judged against the transcript only) found 30 of 30 supported, while the proxy gives 0.110: the proxy overstates the unsupported rate. Verdicts: `docs/unsupported_check_dev_v1.csv`.
-- **Clarification**: only the number of questions is recorded. Asking precision, asking recall and resolution rate
-  are not measured.
+- **Clarification**: these first-pass files record only the number of questions. Asking precision, asking recall and resolution rate
+  are not measured for this pass. The scorer now computes all four (`eval/scorer.py`, PR #44) and `eval/compare.py` prints them. They are not measured on the development set for the agent after PR #47 (pending the final dev run).
 - **Cases**: a case is one candidate change found in a meeting. The agent had 393 over the three repeats; 84 (21%)
   ended as stopped (the agent loop hit its step or time limit, or the proposal became stale) and count as missed.
 
@@ -456,7 +474,7 @@ agent's current code.
 - Development data only, and B1's rules were written on it; the comparison that counts is on the test set.
 - The simulated reviewer approves everything validation passes and answers every question at once and correctly.
 - The two sample projects are small (3 meetings, 11 changes each) and hand-written; they are not the evaluation set.
-- The ablation switches A1–A3 are in the harness. The three live repeats on dev set v1 are not run yet.
-- B2's prompt was tuned on dev set v1 (v2, `docs/b2_tuning.md`); its numbers above are therefore optimistic in the
-  same way as the agent's and B1's.
-- The agent has not been rerun with three repeats since PRs #26 and #27; its rows are the first-pass numbers.
+- The ablation switches A1–A3 are in the harness. They were measured on dev set v1 on 16 December 2026, code `391e639` (PR #41), reset-to-gold, three repeats: agent 0.781, A1 0.777, A2 0.773, A3 0.786. The same run's pooled change F1 is carry-forward agent 0.672, B1 0.607, B2 0.676, and reset-to-gold agent 0.781, B1 0.701, B2 0.710 (`docs/extract_tuning.md`). Those figures are that run. PR #47 later sends a create with no named owner into the agent when clarification is offered. Change F1, workload and asking measures on that later code are not measured (pending the final dev run).
+- B2's prompt was tuned on dev set v1 (v2, `docs/b2_tuning.md`); its numbers in the sections above are therefore optimistic in the
+  same way as the agent's and B1's. On main, B2 is still one prompt (`prompts/b2.md`, `app/baseline/b2.py`): the current task list and the meetings so far, one model call with one retry, no match, route, search or question. The model picks task ids. Ceilings stay 2 calls, 30,000 tokens and 5 minutes. Version 3 of the prompt was reverted.
+- The first-pass tables in this file are the November runs. The B2 v2 section and the task_id section are the runs they name. The agent was rerun with three repeats on 16 December (PR #41); that pooled F1 is the ablation bullet above, not a rewrite of the first-pass tables. Current main after PR #47 has not been rerun.
