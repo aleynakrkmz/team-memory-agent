@@ -51,6 +51,67 @@ def _meeting_one_payload() -> str:
     )
 
 
+def _prompt_json_objects(text: str) -> list[dict]:
+    """JSON objects embedded in the extraction prompt, including nested evidence."""
+    objects: list[dict] = []
+    start = None
+    depth = 0
+    in_string = False
+    escape = False
+    for index, char in enumerate(text):
+        if in_string:
+            if escape:
+                escape = False
+            elif char == "\\":
+                escape = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char == "{":
+            if depth == 0:
+                start = index
+            depth += 1
+        elif char == "}" and depth:
+            depth -= 1
+            if depth == 0 and start is not None:
+                raw = text[start : index + 1]
+                try:
+                    parsed = json.loads(raw)
+                except json.JSONDecodeError:
+                    parsed = None
+                if isinstance(parsed, dict):
+                    objects.append(parsed)
+                start = None
+    return objects
+
+
+def test_extract_prompt_states_create_owner_and_deadline_up_front():
+    """A create given to someone keeps that person and any deadline that was said.
+
+    The 15 December prompt waited on acceptance and showed only a complete with
+    both fields null. A filled JSON example was not kept: on a demo spot check
+    it turned new tasks into an assign plus a set_due_date.
+    """
+    text = PROMPT_PATH.read_text(encoding="utf-8")
+    create = next(line for line in text.splitlines() if line.startswith("- create:"))
+    assert "even without an explicit acceptance" in create
+    assert "copy it into due_phrase" in create
+    assert "Do not leave those fields null when the meeting stated them" in create
+    assert "do not also emit an assign" in create
+
+
+def test_extract_prompt_has_no_all_null_worked_example():
+    text = PROMPT_PATH.read_text(encoding="utf-8")
+    nulled = [
+        item
+        for item in _prompt_json_objects(text)
+        if item.get("action") and item.get("owner") is None and item.get("due_phrase") is None
+    ]
+    assert nulled == []
+
+
 def test_fake_extraction_keeps_phrases_and_drops_invented_dates():
     meeting, _team = load_demo(1)
     fake = FakeLLM([_meeting_one_payload()])
