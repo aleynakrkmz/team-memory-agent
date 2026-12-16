@@ -1,0 +1,61 @@
+{
+  "meeting": 1,
+  "sample_rate": 24000,
+  "voices": {
+    "Çağrı": "af_heart",
+    "Şule": "am_michael",
+    "İrem": "bf_emma",
+    "Ayşe": "am_adam"
+  },
+  "lines": [
+    {
+      "line_id": "L1",
+      "speaker": "Ayşe",
+      "text": "Okay, um, let's start. We've got the sign-up page and the API docs to plan.",
+      "start": 0.0,
+      "end": 5.5
+    },
+    {
+      "line_id": "L2",
+      "speaker": "Ayşe",
+      "text": "Çağrı, can you take the API docs? I'd like them by the 4th.",
+      "start": 5.85,
+      "end": 10.1
+    },
+    {
+      "line_id": "L3",
+      "speaker": "Çağrı",
+      "text": "Sure, I'll finish the API docs by December 4th.",
+      "start": 10.45,
+      "end": 14.225
+    },
+    {
+      "line_id": "L4",
+      "speaker": "Ayşe",
+      "text": "Şule, the sign-up page is yours, due on the 9th.",
+      "start": 14.575,
+      "end": 17.975
+    },
+    {
+      "line_id": "L5",
+      "speaker": "Şule",
+      "text": "OK, I'll prioritise the sign-up page, colour scheme included.",
+      "start": 18.325,
+      "end": 23.3
+    },
+    {
+      "line_id": "L6",
+      "speaker": "İrem",
+      "text": "I can do the e-mail templates by 3pm on the 7th.",
+      "start": 23.65,
+      "end": 27.675
+    },
+    {
+      "line_id": "L7",
+      "speaker": "Ayşe",
+      "text": "Great, İrem owns the e-mail templates. About 120 users are waiting, that's roughly 50% of the beta.",
+      "start": 28.025,
+      "end": 35.8
+    }
+  ]
+}

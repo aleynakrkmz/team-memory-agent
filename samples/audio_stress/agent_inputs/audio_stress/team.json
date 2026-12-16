@@ -1,0 +1,26 @@
+{
+  "project_id": "audio_stress",
+  "coordinator": "Ayşe",
+  "members": [
+    {
+      "name": "Çağrı",
+      "role": "backend",
+      "aliases": []
+    },
+    {
+      "name": "Şule",
+      "role": "frontend",
+      "aliases": []
+    },
+    {
+      "name": "İrem",
+      "role": "design",
+      "aliases": []
+    },
+    {
+      "name": "Ayşe",
+      "role": "coordinator",
+      "aliases": []
+    }
+  ]
+}

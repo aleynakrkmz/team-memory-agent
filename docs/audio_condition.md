@@ -46,6 +46,32 @@ ran on a MacBook (Apple M5, CPU, int8); the agent and B1 ran with the frozen set
   line at the first one's time and out of order. The transcriber now uses word timestamps and starts a new line
   after a pause longer than 1 s (`split_on_pauses`, tested in `tests/test_audio.py`).
 
+## A stress sample for the normalization: `samples/audio_stress`
+
+Written on 16 December 2026 to contain the forms the word error rate and the title match must not count as errors,
+and names that are hard for an English voice (AI-written, in neither set; 2 meetings, 14 lines, 4 speakers named
+Ayşe, Çağrı, Şule and İrem, 7 expected changes). Kokoro made the tracks (`samples/audio_stress/audio/tracks/`, and
+the mixed `meeting_XX.wav` for listening); faster-whisper `small.en` gave `samples/audio_stress_from_audio/`
+(transcribing the committed tracks again gives the same transcripts).
+
+| | Before (code of `main` on 16 December) | After |
+|---|---|---|
+| WER | 0.158 | **0.050** (raw 0.153) |
+| Agent, written transcript | F1 0.364 | **0.727** |
+| B2, written transcript | F1 0.364 | **0.727** |
+
+- WER: what is left are real errors: names said wrong by Kokoro's English voice and written as heard ("Çağrı" ->
+  "Sagri", "SAGRI"; "Şule" -> "Shul"; "İrem" -> "I am", twice), one word moved across a pause ("Fine" joined to
+  the speaker's line before), and one "And" dropped. "sign-up"/"signup", "e-mail"/"email", "3pm"/"3 pm",
+  "prioritise"/"prioritize", "colour"/"color", "OK"/"Okay", "Alright"/"All right" are no longer errors.
+- F1 (same runs, scored again): the agent and B2 called the task "E-mail templates" and the key says "Email
+  templates"; the old title match saw 1 of 2 words and scored the create and the later reassignment as wrong.
+- Effects on the system that the normalization does not remove (they are in the system's code, not the
+  measurement): an owner name written as heard ("Sagri") is not a team member, so the agent's creates came
+  without an owner (agent F1 from audio 0.333, B2 0.600, B1 0.400, one run each); and the shared date resolver
+  (`datagen.common.find_dates`) does not read spelled ordinals ("by the eighteenth"), which whisper writes for
+  some dates. Both are reported as audio effects, not changed before the freeze.
+
 ## Install
 
 The two models are not project dependencies; install them where the audio is made (a Colab T4 is enough):
@@ -96,9 +122,15 @@ uv run python -m datagen.audio stt <audio_dir> --project <project> --out <audio_
 - The expected changes themselves (`scenario.json`) do not change: what was said is what is expected.
 - **Word error rate.** `audio_condition.json` also holds the WER of every meeting and of the whole project:
   substitutions, deletions and insertions of a minimum word-level edit, divided by the words of the written
-  meeting. Before counting, both sides are lower-cased, punctuation is removed, and numbers and a few spellings
-  are put in one form ("eleventh", "11th" -> `11th`; "twenty-one" -> `21`; "Okay" -> `ok`), so a word that was
-  heard right and only written differently is not an error, as in the usual normalized WER. The **raw WER**,
+  meeting. Before counting, both sides are put in one written form (`datagen/normalize.py`, tested in
+  `tests/test_normalize.py`): case, punctuation and accents ("Gözde" = "Gozde"); contractions ("I'll" = "I will");
+  hyphens and open compounds ("follow-up" = "follow up" = "followup", "log in" = "login"); dotted acronyms and
+  times ("A.P.I." = "API", "3pm" = "3 p.m."); fillers dropped ("um", "uh"); British and American spelling
+  ("colour" = "color", "prioritise" = "prioritize"); numbers ("eleventh" = "11th", "twenty twenty six" = "2026",
+  "a hundred and twenty" = "120", "December eleventh" = "December 11"); symbols ("50%" = "fifty percent",
+  "$500" = "five hundred dollars"). A word that was heard right and only written differently is then not an
+  error, as in the usual normalized WER; a word heard wrong ("Fine" -> "Find") still is. Word order is not
+  changed ("the 11th of December" against "December 11" stays different). The **raw WER**,
   without that step, is reported next to it (`wer_raw`). Each speaker's words are compared with that speaker's
   words (the tracks are per speaker), and the project's WER sums the errors over all meetings before dividing
   (not a mean of rates).
