@@ -215,6 +215,10 @@ uv run python eval/injection.py report runs/eval/*
 uv run python eval/unsupported_check.py runs/eval/*-agent-carry-* --out unsupported_check.html
 ```
 
+The held-out run (every system and mode the contract names, then the comparison tables) is one command:
+`uv run python eval/run_heldout.py <project> ... --out runs/heldout`. Text and audio, and a Colab block:
+[docs/heldout_runbook.md](docs/heldout_runbook.md).
+
 See [docs/evaluation.md](docs/evaluation.md).
 
 ## Docs
