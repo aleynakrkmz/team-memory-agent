@@ -24,6 +24,13 @@ not a per-meeting stop, and this runner does not change it.
 A finished slot (scores.json and a matching run record) is skipped, so the same command resumes. A project
 that fails is recorded in failures.json and the other projects continue. The process exits 1 when anything failed.
 
+`--max-hours` (default 30, the contract's whole-run cap) stops the runner starting new runs once wall-clock
+time reaches the cap. Elapsed time is the sum of this command and earlier invocations on the same `--out`
+folder. Runs that were not started are written as "not measured", never as zero (`not_measured.json`).
+`--max-hours 0` disables the cap. A sample run finishes in seconds, so the default does not cut it. The
+design's reduction (ablations 3 repeats to 1, audio 3 to 1, B2 3 to 2) is not applied inside the loop: the
+operator passes `--repeats` and `--configs`, and the manifest logs that choice.
+
 `--deny-approvals` is off by default. It is the development-only denied-approval check (`eval/denial.py`),
 not part of the held-out matrix. A denial run is a different slot from an approve-all run, so a resume does
 not reuse one for the other.
@@ -36,6 +43,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 import traceback
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -46,11 +54,21 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.transcript import find_agent_inputs  # noqa: E402
-from eval.compare import condition_report  # noqa: E402
+from eval.compare import condition_report, markdown  # noqa: E402
 from eval.denial import DenialPolicy  # noqa: E402
 from eval.harness import model_identity, run_trial  # noqa: E402
 
 MEETING_TIME_LIMIT_S = 300
+DEFAULT_MAX_HOURS = 30
+REDUCTION_NOTE = (
+    "Whole-run wall-clock cap is --max-hours (default 30; 0 disables it). "
+    "When elapsed time reaches the cap, new runs are not started and are recorded as "
+    "\"not measured\", never zero. Finished slots are kept, so the same command resumes. "
+    "The design's reduction rule is applied by the operator with --repeats and --configs, "
+    "and this manifest logs that choice: ablations 3 repeats to 1 "
+    "(--repeats 1 --configs a1,a2,a3), audio 3 to 1 (--repeats 1 --audio --configs agent,b2), "
+    "B2 3 to 2 (--repeats 2 --configs b2). B1 stays one run."
+)
 AGENT_MAX_CALLS = 25
 AGENT_MAX_TOKENS = 40_000
 B2_MAX_CALLS = 2
@@ -375,6 +393,37 @@ def _scan_budget(out: Path) -> list[dict]:
     return rows
 
 
+def _prior_elapsed(out: Path) -> tuple[float, list]:
+    """Cumulative wall-clock seconds already recorded on this output folder, and the invocation log."""
+    path = out / "manifest.json"
+    if not path.is_file():
+        return 0.0, []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return 0.0, []
+    elapsed = data.get("elapsed_seconds")
+    if isinstance(elapsed, bool) or not isinstance(elapsed, (int, float)) or elapsed < 0:
+        elapsed = 0.0
+    invocations = data.get("invocations")
+    if not isinstance(invocations, list):
+        invocations = []
+    return float(elapsed), list(invocations)
+
+
+def _not_measured_row(project: str, condition: str, spec: RunSpec, repeat: int) -> dict:
+    return {
+        "project": project,
+        "condition": condition,
+        "configuration": spec.configuration,
+        "mode": spec.mode,
+        "repeat": repeat,
+        "status": "not measured",
+        "f1": "not measured",
+        "reason": "wall-clock cap",
+    }
+
+
 def run_heldout(
     projects: list[Path],
     out: Path,
@@ -392,33 +441,98 @@ def run_heldout(
     deny_approvals: bool = False,
     denial_seed: int = 42,
     denial_rate: float = 0.2,
+    max_hours: float = DEFAULT_MAX_HOURS,
+    clock=None,
 ) -> int:
-    """Run the contract matrix. Returns 0 when every slot finished, 1 when any project failed."""
+    """Run the contract matrix. Returns 0 when every slot finished or the cap stopped new ones, 1 when any project failed."""
+    if isinstance(max_hours, bool) or not isinstance(max_hours, (int, float)):
+        raise ValueError("max_hours must be a number of hours; 0 disables the cap")
+    if max_hours < 0:
+        raise ValueError("max_hours must be >= 0; 0 disables the cap")
     projects = [p.resolve() for p in projects]
     if not projects:
         raise ValueError("give at least one project folder")
     denial = DenialPolicy(denial_seed, denial_rate) if deny_approvals else None
     out.mkdir(parents=True, exist_ok=True)
+    prior, invocations = _prior_elapsed(out)
+    clock = clock or time.monotonic
+    origin = clock()
+    limit_s = None if max_hours == 0 else float(max_hours) * 3600
+
+    def elapsed() -> float:
+        return prior + max(0.0, clock() - origin)
+
+    def over_cap() -> bool:
+        return limit_s is not None and elapsed() >= limit_s
     explicit = {name: path.resolve() for name, path in (tracks or {}).items()}
     text_specs = select_plan(text_plan(repeats), configs)
     audio_specs = select_plan(audio_plan(repeats, full=audio_full), configs)
     failures: list[dict] = []
-    manifest = {
+    not_measured: list[dict] = []
+    cap_reached = False
+    invocation = {
         "started_at": _now(),
+        "repeats": repeats,
+        "configs": configs if configs else "all",
+        "max_hours": max_hours,
+        "audio": audio or bool(explicit),
+    }
+    invocations = [*invocations, invocation]
+    manifest = {
+        "started_at": invocation["started_at"],
         "code": code_identity(),
         # Configured model name only. A live run_record.json stores the digest; the finished manifest copies it.
         "model": model_identity("agent", "mock"),
         "repeats": repeats,
+        "configs": invocation["configs"],
+        "max_hours": max_hours,
+        "elapsed_seconds": round(elapsed(), 3),
+        "cap_reached": False,
+        "reduction_note": REDUCTION_NOTE,
         "time_limit_seconds": MEETING_TIME_LIMIT_S,
         "time_limit_note": TIME_LIMIT_NOTE,
         "projects": [str(p) for p in projects],
         "plan": {"text": [asdict(s) for s in text_specs], "audio": [asdict(s) for s in audio_specs]},
         "audio": audio or bool(explicit),
         "audio_full": audio_full,
+        "invocations": invocations,
+        "not_measured": [],
     }
     if denial is not None:
         manifest["denial"] = {"enabled": True, "seed": denial.seed, "rate": denial.rate}
-    _write(out / "manifest.json", manifest)
+
+    def publish() -> None:
+        manifest["elapsed_seconds"] = round(elapsed(), 3)
+        manifest["cap_reached"] = cap_reached
+        manifest["not_measured"] = list(not_measured)
+        invocation["elapsed_seconds"] = round(max(0.0, elapsed() - prior), 3)
+        invocation["cap_reached"] = cap_reached
+        _write(out / "manifest.json", manifest)
+        _write(out / "not_measured.json", not_measured)
+
+    publish()
+
+    def mark_not_measured(project_name: str, condition: str, spec: RunSpec, repeat: int) -> None:
+        nonlocal cap_reached
+        cap_reached = True
+        not_measured.append(_not_measured_row(project_name, condition, spec, repeat))
+        say(f"not measured {project_name} rep {repeat} {spec.configuration} {spec.mode}: wall-clock cap")
+        publish()
+
+    def start_slot(project: Path, rep_dir: Path, spec: RunSpec, repeat: int, condition: str) -> None:
+        done = _completed(rep_dir, project.name, spec.configuration, spec.mode, denial)
+        if done is not None:
+            say(f"skip {project.name} rep {repeat} {spec.configuration} {spec.mode}: {done.name}")
+            return
+        if over_cap():
+            mark_not_measured(project.name, condition, spec, repeat)
+            return
+        try:
+            _run_slot(project, rep_dir, spec, repeat, client=client, say=say, denial=denial)
+        except (Exception, SystemExit) as exc:
+            fail(project.name, condition, traceback.format_exc(), configuration=spec.configuration,
+                 mode=spec.mode, repeat=repeat, error_type=type(exc).__name__)
+        publish()
 
     def fail(project: str, condition: str, message: str, **extra) -> None:
         item = {"project": project, "condition": condition, "error": message, **extra}
@@ -432,12 +546,7 @@ def run_heldout(
             continue
         for spec in text_specs:
             for repeat in range(1, spec.repeats + 1):
-                try:
-                    _run_slot(project, out / "text" / f"rep{repeat}", spec, repeat, client=client, say=say,
-                              denial=denial)
-                except (Exception, SystemExit) as exc:
-                    fail(project.name, "text", traceback.format_exc(), configuration=spec.configuration,
-                         mode=spec.mode, repeat=repeat, error_type=type(exc).__name__)
+                start_slot(project, out / "text" / f"rep{repeat}", spec, repeat, "text")
         tracks_path = tracks_for(project, explicit, auto=audio or bool(explicit))
         if tracks_path is None:
             if explicit or audio:
@@ -447,6 +556,11 @@ def run_heldout(
             say(f"audio tracks for {project.name} left unused; the selected configurations are not in the audio plan")
             continue
         dest = out / "audio_projects" / project.name
+        if over_cap():
+            for spec in audio_specs:
+                for repeat in range(1, spec.repeats + 1):
+                    start_slot(dest, out / "audio" / f"rep{repeat}", spec, repeat, "audio")
+            continue
         try:
             ensure_stt(project, tracks_path, dest, model=whisper_model, device=whisper_device,
                        transcribe=transcribe, say=say)
@@ -457,12 +571,7 @@ def run_heldout(
             continue
         for spec in audio_specs:
             for repeat in range(1, spec.repeats + 1):
-                try:
-                    _run_slot(dest, out / "audio" / f"rep{repeat}", spec, repeat, client=client, say=say,
-                              denial=denial)
-                except (Exception, SystemExit) as exc:
-                    fail(project.name, "audio", traceback.format_exc(), configuration=spec.configuration,
-                         mode=spec.mode, repeat=repeat, error_type=type(exc).__name__)
+                start_slot(dest, out / "audio" / f"rep{repeat}", spec, repeat, "audio")
 
     compare_dir = out / "compare"
     compare_dir.mkdir(parents=True, exist_ok=True)
@@ -470,11 +579,18 @@ def run_heldout(
         root = out / condition
         rep_dirs = sorted(p for p in root.iterdir() if p.is_dir() and p.name.startswith("rep")) if root.is_dir() else []
         text = condition_report(rep_dirs)
+        held = [row for row in not_measured if row["condition"] == condition]
+        if held:
+            text += ("\nNot measured (wall-clock cap reached before these runs started; not zero):\n\n"
+                     + markdown(held))
         (compare_dir / f"{condition}.md").write_text(text, encoding="utf-8")
         say(f"wrote {compare_dir / f'{condition}.md'}")
     budget = {
         "time_limit_seconds": MEETING_TIME_LIMIT_S,
         "note": TIME_LIMIT_NOTE,
+        "max_hours": max_hours,
+        "elapsed_seconds": round(elapsed(), 3),
+        "cap_reached": cap_reached,
         "meetings": _scan_budget(out),
     }
     over = [m for m in budget["meetings"] if m["over_time_limit"] is True]
@@ -482,12 +598,13 @@ def run_heldout(
     _write(out / "budget.json", budget)
     _write(out / "failures.json", failures)
     manifest["finished_at"] = _now()
+    invocation["finished_at"] = manifest["finished_at"]
     manifest["failures"] = len(failures)
     manifest["meetings_over_time_limit"] = len(over)
     recorded = _recorded_model(out)
     if recorded:
         manifest["model"] = recorded
-    _write(out / "manifest.json", manifest)
+    publish()
     return 1 if failures else 0
 
 
@@ -527,6 +644,10 @@ def main(argv=None) -> int:
     ap.add_argument("projects", type=Path, nargs="+", help="project folders with agent_inputs/ and answer_keys/")
     ap.add_argument("--out", type=Path, required=True, help="output folder (created if needed); rerunning resumes")
     ap.add_argument("--repeats", type=int, default=3, help="repeats for the agent, B2 and the ablations (B1 stays 1)")
+    ap.add_argument("--max-hours", type=float, default=DEFAULT_MAX_HOURS,
+                    help="stop starting new runs after this many hours of wall-clock time "
+                         "(default 30, the contract's whole-run cap; 0 disables it). "
+                         "Runs not started are \"not measured\", never zero. Finished slots are kept")
     ap.add_argument("--configs", default="",
                     help="subset, comma-separated: agent, b1, b2, a1, a2, a3. Default: the full contract matrix")
     ap.add_argument("--audio", action="store_true",
@@ -562,9 +683,12 @@ def main(argv=None) -> int:
                 "text": [asdict(s) for s in text_specs],
                 "audio_tracks": str(chosen) if chosen else None,
                 "audio": [asdict(s) for s in audio_specs] if chosen else [],
+                "max_hours": a.max_hours,
             })
         print(json.dumps(preview, indent=2))
         return 0
+    if a.max_hours < 0:
+        ap.error("max-hours must be >= 0; 0 disables the cap")
     if a.deny_approvals:
         try:
             DenialPolicy(a.denial_seed, a.denial_rate)
@@ -574,6 +698,7 @@ def main(argv=None) -> int:
         a.projects, a.out, repeats=a.repeats, configs=configs, audio=a.audio, tracks=tracks,
         audio_full=a.audio_full, whisper_model=a.whisper_model, whisper_device=a.whisper_device,
         deny_approvals=a.deny_approvals, denial_seed=a.denial_seed, denial_rate=a.denial_rate,
+        max_hours=a.max_hours,
     )
 
 

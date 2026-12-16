@@ -19,7 +19,8 @@ A wrong field is reported as "missing" (left empty although the key has a value)
 
 **Unsupported proposals (automatic proxy).** A proposal is supported when it cites at least one line that the
 key lists for its event. A proposal that matches no event is unsupported. The design's manual check of 30
-proposals is still to be done; this number only screens for it.
+proposals was done on 3 December 2026 (30 of 30 supported; see docs/evaluation.md). This number is the
+automatic proxy.
 
 **Accumulated task-state accuracy (carry-forward).** After each meeting, for every gold task: owner, due date and
 status are compared with the system's task; the share of correct (task, field) pairs, plus extra and missing

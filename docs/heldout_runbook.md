@@ -35,19 +35,36 @@ Speech to text is the existing `datagen.audio stt` step: faster-whisper `small.e
 
 The contract allows 5 minutes, 25 calls and 40,000 tokens per meeting (B2: 2 calls, 30,000 tokens, 5 minutes). The runner records each meeting's wall-clock seconds, calls and tokens in `budget.json` and counts meetings over 5 minutes. A count the run did not store is `not measured`, never zero. B1's calls and tokens are 0.
 
-The agent loop still stops each hard case at `time_budget_seconds` (300) from `config/agent.json`. That budget is per case, not per meeting. This runner measures the meeting; it does not change the loop.
+The agent loop still stops each hard case at `time_budget_seconds` (300) from `config/agent.json`. That budget is per case, not per meeting. This runner measures the meeting; it does not change the loop. That is a departure from field 6: changing the loop or `config/` before the freeze would change the system under test (`docs/evaluation_contract.md`).
+
+## Whole-run cap (30 hours)
+
+`--max-hours` (default 30) is the contract's cap on the whole run. The clock is wall time spent in this command plus the elapsed time already stored on the same `--out` folder. When the cap is reached, the runner stops starting new runs, writes the ones it did not start to `not_measured.json` as `not measured` (never zero), and still writes the compare tables for the runs that finished. A sample such as `samples/demo` finishes in seconds, so the default does not cut it. `--max-hours 0` turns the cap off.
+
+A run that stops under the cap (a disconnected session, a killed process) resumes with the same command: finished slots are skipped and the rest start while time remains. Once the stored elapsed time is already at the cap, that same `--max-hours` does not start further runs. Continuing is an explicit later command with a higher `--max-hours` or with `--max-hours 0`. The manifest records elapsed time, the cap, and each invocation.
+
+The design's reduction rule is applied by the operator, not by the loop, and the manifest logs the flags (`repeats`, `configs`, `plan`, `invocations`):
+
+| Cut | Command added to the same `--out` |
+|---|---|
+| Ablations, 3 repeats to 1 | `--repeats 1 --configs a1,a2,a3` |
+| Audio, 3 repeats to 1 | `--repeats 1 --audio --configs agent,b2` |
+| B2, 3 repeats to 2 | `--repeats 2 --configs b2` |
+
+B1 stays one run. Use the cut while elapsed time is still under the cap. A reduced command does not delete slots that already finished.
 
 ## Resume
 
-Run the same command again. A slot that already has `scores.json` and a matching run record is skipped. A slot that failed is tried again. One project's failure is written to `failures.json` and the other projects continue. The process exits 1 if anything failed.
+Run the same command again. A slot that already has `scores.json` and a matching run record is skipped. A slot that failed is tried again. A slot the wall-clock cap did not start stays `not measured` until a later invocation has time left under its cap. One project's failure is written to `failures.json` and the other projects continue. The process exits 1 if anything failed. Reaching the cap is not a failure: the process exits 0, and `not_measured.json` lists the runs that were not started.
 
 ## Output
 
 ```text
-runs/heldout/manifest.json          code commit, model, the plan, when it started and finished
-runs/heldout/budget.json            per meeting: seconds, calls, tokens, over the contract limits
+runs/heldout/manifest.json          code commit, model, the plan, each invocation, elapsed time, the cap
+runs/heldout/budget.json            per meeting: seconds, calls, tokens, over the contract limits; also elapsed time and the cap
+runs/heldout/not_measured.json      runs not started because the wall-clock cap was reached (empty when none)
 runs/heldout/failures.json          one entry per failed slot (empty list when everything finished)
-runs/heldout/compare/text.md        per run, pooled F1, per-project mean and range, repeats, pass table
+runs/heldout/compare/text.md        per run, pooled F1, per-type F1, near misses, per-project mean and range, repeats, pass table
 runs/heldout/compare/audio.md       the same tables for the transcribed projects
 runs/heldout/audio_quality/<name>.json   word error rate and events whose evidence was lost
 runs/heldout/text/repN/<run>/       harness output (scores.json, run_record.json, ...)
@@ -55,7 +72,7 @@ runs/heldout/audio/repN/<run>/
 runs/heldout/audio_projects/<name>/ the project built from the tracks
 ```
 
-`compare/text.md` is what `eval/compare.py` reports: pooled micro F1, and beside it the mean and range of per-project F1, workload accuracy (carry-forward), questions asked, asking precision, asking recall and resolution rate. Workload is empty in reset-to-gold. A measure missing from an older `scores.json` is `not measured`. A denied-approval run also prints four counts on the per-run rows (approvals requested, approvals denied, denied but applied, re-proposals after denial). The repeat table and the first-pass table do not gain those columns. `--deny-approvals` is off by default and is not part of the held-out matrix; leave it off for this run. The runner has no `--matcher` flag. Leave `TMA_MATCHER` unset so matching stays BM25.
+`compare/text.md` is what `eval/compare.py` reports: pooled micro F1, and beside it the mean and range of per-project F1, per-type F1 (`change_f1.by_type`, the same numbers as each run's `report.md`), near-miss counts (wrong rows from `rows.csv`, field problems from `change_f1.field_problems`), workload accuracy (carry-forward), questions asked, asking precision, asking recall and resolution rate. Workload is empty in reset-to-gold. A measure missing from an older `scores.json` or `rows.csv` is `not measured`, never zero. A stored zero stays zero. A denied-approval run also prints four counts on the per-run rows (approvals requested, approvals denied, denied but applied, re-proposals after denial). The repeat table and the first-pass table do not gain those four columns. `--deny-approvals` is off by default and is not part of the held-out matrix; leave it off for this run. The runner has no `--matcher` flag. Leave `TMA_MATCHER` unset so matching stays BM25. `bm25_tau` 0.5 and `bm25_margin` 1.5 stay the design's starting values; no tuning result is recorded (`docs/evaluation_contract.md`).
 
 Word error rate ignores case and punctuation. It is the distance between the written transcript and the transcribed one, not a change-F1 score.
 
@@ -84,13 +101,19 @@ uv run python eval/run_heldout.py heldout/<synthetic-1> \
   --out runs/heldout
 ```
 
-A smaller run, for a machine check, not the held-out result:
+A smaller run, for a machine check, not the held-out result. The default `--max-hours 30` does not stop it:
 
 ```bash
 uv run python eval/run_heldout.py samples/demo --out /tmp/heldout_demo --repeats 1 --configs b1
 ```
 
-`--configs` takes `agent`, `b1`, `b2`, `a1`, `a2`, `a3`. The default is the full table above. `--repeats` changes the agent, B2 and the ablations; B1 stays one run.
+To see the cap stop on that same sample, pass a fraction of an hour. The first slot still starts; later slots are `not measured`. Run the command again without the tiny cap to finish them:
+
+```bash
+uv run python eval/run_heldout.py samples/demo --out /tmp/heldout_cap --repeats 1 --configs b1 --max-hours 0.00002
+```
+
+`--configs` takes `agent`, `b1`, `b2`, `a1`, `a2`, `a3`. The default is the full table above. `--repeats` changes the agent, B2 and the ablations; B1 stays one run. `--max-hours` defaults to 30; `0` disables the cap.
 
 ## Colab
 

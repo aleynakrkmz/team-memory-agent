@@ -45,6 +45,34 @@ planned").
 - **B1's rules** were rewritten on the development set (version 2) after version 1, written on the sample projects,
   scored F1 0.00-0.14 there. Both versions are reported; the rules are frozen before test data are generated, as
   field 2 requires.
+- **5 minutes per meeting (field 6).** The contract limits each meeting to 5 minutes. The code enforces
+  `time_budget_seconds` 300 on each hard case (`config/agent.json`, `app/agent/loop.py`), not on the meeting.
+  The held-out runner measures wall-clock seconds per meeting and counts meetings over 5 minutes (`budget.json`;
+  the `meetings over 5 min` column in `eval/compare.py`). It does not stop a meeting. This stays as it is:
+  changing the loop or `config/` before the freeze would change the system under test. Calls and tokens stay
+  enforced per meeting (`meeting_max_calls` 25, `meeting_max_tokens` 40,000; B2: 2 calls and 30,000 tokens).
+- **Routing thresholds.** `config/routing.json` sets `bm25_tau` 0.5 and `bm25_margin` 1.5. Those are the
+  design's starting values (section 3.2). No tuning result on the development set exists. They are left at the
+  starting values and frozen as such.
+- **Per-type F1 and near misses (field 4).** Per-type micro F1 is in each run's `report.md` and in `scores.json`
+  under `change_f1.by_type`. A near miss is a row with result `wrong` (it already counts as one false positive
+  and one missed change). Field problems, by field, are in `change_f1.field_problems` and in that same
+  `report.md`. The comparison summary (`eval/compare.py`, and `compare/text.md` / `compare/audio.md` from the
+  held-out runner) repeats per-type F1 and the near-miss counts (wrong rows, field problems). A value the run
+  did not store is `not measured`, never zero.
+- **30-hour cap (field 6).** `eval/run_heldout.py --max-hours` stops the runner from starting new runs when
+  wall-clock time reaches the cap. The default is 30 hours, the contract's whole-run limit. Elapsed time is the
+  sum of every invocation on the same output folder, so a disconnected run that is still under 30 hours resumes
+  with the same command. A sample run finishes in seconds, so the default does not cut it, and a held-out run
+  that stays inside 30 hours is unchanged. `--max-hours 0` turns the cap off. Elapsed time and the cap are
+  written to `manifest.json` and `budget.json`. Runs that were not started are listed in `not_measured.json`
+  and in the compare summary as `not measured`, never as zero. Finished slots are kept. Once the recorded
+  elapsed time is already at the cap, the same `--max-hours` does not start further runs; continuing is a new
+  invocation with a higher cap or with `--max-hours 0`, and that choice is logged. The design's reduction rule
+  is not applied inside the loop. The operator applies it with `--repeats` and `--configs`, and the manifest
+  logs that command (`repeats`, `configs`, `plan`, `invocations`): ablations from 3 repeats to 1
+  (`--repeats 1 --configs a1,a2,a3`), the audio condition from 3 to 1
+  (`--repeats 1 --audio --configs agent,b2`), and B2 from 3 to 2 (`--repeats 2 --configs b2`). B1 stays one run.
 
 ## Decisions after the first-pass feedback (7 December 2026)
 
@@ -74,8 +102,9 @@ Each one is fixed here before the freeze tag; the tag is placed only after the t
   held-out run. Expected compute: on the development set 3 ablations x 3 repeats x 35 meetings = 315 meeting-runs,
   about 4.5 hours on a
   Colab T4 (the agent took about 50 seconds per meeting in reset-to-gold mode); on the held-out set
-  3 x 3 x 16 = 144 meeting-runs, about 2 hours. If the 30-hour budget is at risk, the design's reduction rule
-  (§6.6) applies first: one repeat per ablation. Dates in brackets are proposed and are fixed once the team
+  3 x 3 x 16 = 144 meeting-runs, about 2 hours. If the 30-hour budget is at risk, the reduction rule in the
+  departures above applies first, via `--repeats` and `--configs`, and the runner stops at `--max-hours`
+  (default 30): ablations 3 repeats to 1, audio 3 to 1, B2 3 to 2. Dates in brackets are proposed and are fixed once the team
   agrees them. The 16 December development run of code `391e639` is in the status table. PR #47 changed asking after that run; the final development measurement of current `main` is still to do.
 
 ## Before the first test run

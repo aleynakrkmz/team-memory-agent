@@ -32,7 +32,8 @@ uv run python eval/harness.py samples/demo --config agent_a3 --mode reset
 # One table for all runs. Pooled micro F1 stays. The totals and the repeat summary
 # also print: per-project F1 mean and range, workload accuracy (carry-forward;
 # empty in reset-to-gold), questions asked, asking precision, asking recall and
-# resolution rate. A measure that was not stored is "not measured", never 0.
+# resolution rate, per-type F1, and near-miss counts (wrong rows, field problems).
+# A measure that was not stored is "not measured", never 0.
 # A denied-approval run adds four counts on the per-run rows only (approvals
 # requested, approvals denied, denied but applied, re-proposals after denial).
 # The repeat table and the first-pass table do not gain those four columns.
@@ -63,7 +64,7 @@ How to run BM25 against nomic on the development set, and why BM25 stays the def
 
 ## Held-out evaluation
 
-One command runs the contract matrix (agent, B1, B2, A1, A2, A3, in the modes the contract names) and writes the comparison tables. Those tables are what `eval/compare.py` reports: pooled micro F1, the mean and range of per-project F1, workload accuracy on carry-forward runs, and the clarification columns (questions asked, asking precision, asking recall, resolution rate). Denial columns appear on the per-run rows only when `--deny-approvals` is passed. That switch is off by default, so the held-out matrix is unchanged; use it for a development run, not for the held-out window. The runner has no `--matcher` flag. With `TMA_MATCHER` unset the matrix stays BM25. The audio condition transcribes per-speaker tracks first. How to run it, including on Colab: [heldout_runbook.md](heldout_runbook.md).
+One command runs the contract matrix (agent, B1, B2, A1, A2, A3, in the modes the contract names) and writes the comparison tables. Those tables are what `eval/compare.py` reports: pooled micro F1, the mean and range of per-project F1, per-type F1, near-miss counts (wrong rows and field problems), workload accuracy on carry-forward runs, and the clarification columns (questions asked, asking precision, asking recall, resolution rate). A missing value is `not measured`, never zero. `--max-hours` defaults to 30 and stops new runs at that wall-clock cap; the reduction rule (ablations 3 repeats to 1, audio 3 to 1, B2 3 to 2) is a later command with `--repeats` and `--configs`, logged in the manifest. Denial columns appear on the per-run rows only when `--deny-approvals` is passed. That switch is off by default, so the held-out matrix is unchanged; use it for a development run, not for the held-out window. The runner has no `--matcher` flag. With `TMA_MATCHER` unset the matrix stays BM25. The audio condition transcribes per-speaker tracks first. How to run it, including on Colab: [heldout_runbook.md](heldout_runbook.md).
 
 ```bash
 uv run python eval/run_heldout.py <project> [<project> ...] --out runs/heldout
@@ -185,14 +186,16 @@ and can be approved or denied. The run does not retry it inside the meeting.
 - **Change F1 (primary).** A proposal is correct when its type, its task and the required fields are right:
   create: owner and due date (empty when the meeting leaves them open; the coordinator's answer counts for an owner
   left open on purpose); assign: owner; set_due_date: due date; complete and cancel: nothing. Micro-averaged over
-  the meetings, and per type. Wrong fields are split into *missing* (left empty) and *wrong* (another value).
+  the meetings, and per type. Each run's `report.md` prints the per-type table. `eval/compare.py` adds that F1,
+  and the near-miss counts (wrong rows, field problems), to the comparison summary. Wrong fields are split into
+  *missing* (left empty) and *wrong* (another value).
 - **Task matching.** The system never sees gold task ids. Seeded tasks keep their id. A create proposal is matched
   to a create event of the same meeting when at least 60% of the shorter title's words appear in the other
   (`DESC_THRESHOLD`, fixed); matching is one-to-one. A task the system created is then mapped to that gold task.
 - **Task-state accuracy (carry-forward).** After each meeting: owner, due date and status of every gold task,
   compared with the system's task; extra and missing tasks; whether the whole list is right.
 - **Unsupported proposals (automatic proxy).** A proposal is supported when it cites a line the key lists for its
-  event. The design's manual check of 30 proposals is still to be done.
+  event. The design's manual check of 30 proposals was done on 3 December 2026 (30 of 30 supported; see below).
 - **Also recorded:** stop reason per meeting (one of the five), case outcomes (proposed, abstained, escalated,
   stopped, validation_blocked, unresolved), validation results, agent steps, clarification questions, seconds.
 
