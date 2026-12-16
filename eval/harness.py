@@ -61,7 +61,8 @@ from app.store.store import MemoryStore  # noqa: E402
 from app.transcript import find_agent_inputs, load_meeting  # noqa: E402
 from app.validate.validate import Issue, Rule2Settings, validate_meeting  # noqa: E402
 from eval.b1 import run_b1  # noqa: E402
-from eval.scorer import change_f1, score_meeting, state_accuracy  # noqa: E402
+from eval.scorer import (  # noqa: E402
+    change_f1, clarification_scores, score_meeting, state_accuracy, workload_accuracy)
 
 CONFIGS = ("agent", "b1", "b2", "agent_a1", "agent_a2", "agent_a3")
 MODEL_CONFIGS = ("agent", "b2")   # call the model through app.pipeline; ablations use the agent system
@@ -308,6 +309,7 @@ def run_trial(project: Path, config: str, mode: str, *, replay: Path | None = No
 
     meetings = len(scenario["meeting_dates"])
     rows, per_meeting, id_map = [], [], {}
+    questions_by_meeting: dict[int, list[str]] = {}
     for m in range(1, meetings + 1):
         say(f"meeting {m}/{meetings} ...")
         started = time.monotonic()
@@ -326,6 +328,9 @@ def run_trial(project: Path, config: str, mode: str, *, replay: Path | None = No
             if i < len(review) and review[i]["committed_as"]:
                 id_map[review[i]["committed_as"]] = gold
         rows += m_rows
+        questions = [str(st.arguments.get("question", "")) for a in (preview.agent_decisions if preview else [])
+                     for st in a.trace.steps if st.tool == "ask_clarification" and st.valid]
+        questions_by_meeting[m] = questions
         entry = {"meeting": m, "seconds": round(time.monotonic() - started, 1), "stop_reason": events["stop_reason"],
                  "failure_detail": events["failure_detail"], "extraction_fallback": events["extraction_fallback"],
                  "proposals": len(proposals), "committed": len(committed), "pipeline": events.get("pipeline", {}),
@@ -333,21 +338,25 @@ def run_trial(project: Path, config: str, mode: str, *, replay: Path | None = No
                  "rule2_blocks": sum(1 for r in review if r["validation"] == "blocked" and "rule2" in str(r["issues"])),
                  "case_outcomes": case_outcomes(preview, review, config),
                  "agent_steps": sum(len(a.trace.steps) for a in preview.agent_decisions) if preview else 0,
-                 "clarification_questions": sum(1 for a in (preview.agent_decisions if preview else [])
-                                                for s in a.trace.steps if s.tool == "ask_clarification" and s.valid),
+                 "clarification_questions": len(questions),
                  "change_f1": change_f1(m_rows)["all"]}
         if mode == "carry":
             entry["task_state"] = state_accuracy(tasks_after, scenario["expected_state"][str(m)], id_map)
+            entry["workload"] = workload_accuracy(tasks_after, scenario["expected_state"][str(m)])
         per_meeting.append(entry)
 
     record["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     scores = {"run_id": run_id, "configuration": recorded, "ablation": ablation, "mode": mode,
               "execution_mode": execution_mode,
-              "change_f1": change_f1(rows), "meetings": per_meeting}
+              "change_f1": change_f1(rows), "meetings": per_meeting,
+              "clarification": clarification_scores(questions_by_meeting, scenario, rows)}
     if mode == "carry":
         states = [p["task_state"] for p in per_meeting]
         scores["task_state"] = {"mean_accuracy": round(sum(s["accuracy"] or 0 for s in states) / len(states), 3),
                                 "fully_correct_meetings": sum(s["fully_correct"] for s in states), "meetings": len(states)}
+        loads = [p["workload"]["accuracy"] for p in per_meeting if p["workload"]["accuracy"] is not None]
+        scores["workload"] = {"mean_accuracy": round(sum(loads) / len(loads), 3) if loads else None,
+                              "abs_error": sum(p["workload"]["abs_error"] for p in per_meeting), "meetings": len(loads)}
     (out / "run_record.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "scores.json").write_text(json.dumps(scores, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     with (out / "rows.csv").open("w", newline="", encoding="utf-8") as f:
