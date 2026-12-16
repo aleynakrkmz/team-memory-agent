@@ -78,6 +78,16 @@ def test_description_similarity_and_threshold():
     assert desc_similarity("payment API endpoint", "API documentation") < 0.6
 
 
+def test_description_similarity_folds_plurals():
+    # seen on samples/audio_demo: whisper heard "setting screen" for "settings screen"
+    assert desc_similarity("Design setting screen", "Settings screen") == 1.0
+    assert desc_similarity("release note", "Release notes") == 1.0
+    assert desc_similarity("user story", "User stories") == 1.0
+    assert desc_similarity("status page", "Status page") == 1.0         # -us is not a plural
+    assert desc_similarity("news feed", "New feed design") < 0.6         # "news" is not "new" plus s
+    assert desc_similarity("payment APIs", "API documentation") < 0.6    # a fold does not make unrelated titles match
+
+
 def test_scorer_counts_correct_wrong_missed_and_extra():
     scenario, evidence = load_key(DEMO)
     ids = {t.task_id: t.task_id for t in gold_tasks_before(scenario, 3)}
