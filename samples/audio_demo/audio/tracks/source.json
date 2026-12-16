@@ -1,0 +1,15 @@
+{
+  "project": "samples/audio_demo",
+  "project_id": "audio_demo",
+  "tts": "Kokoro-82M",
+  "voices": [
+    "af_heart",
+    "am_michael",
+    "bf_emma",
+    "am_adam",
+    "af_bella",
+    "bm_george",
+    "af_nicole",
+    "bm_lewis"
+  ]
+}

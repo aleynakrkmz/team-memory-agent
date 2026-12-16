@@ -19,8 +19,11 @@ ran on a MacBook (Apple M5, CPU, int8); the agent and B1 ran with the frozen set
 |---|---|
 | `samples/audio_demo/` | the written meetings, answer key, and `audio/meeting_XX.wav` (all speakers mixed, for listening) with `meeting_XX.timings.json` |
 | `samples/audio_demo_from_audio/` | the project built by `stt`: transcripts from the audio, remapped evidence, `audio_condition.json` |
+| `samples/audio_demo/audio/tracks/` | the input of `stt`: one track per speaker (`meeting_XX/Selin.wav`, `Emre.wav`, `Deniz.wav`, each as long as the meeting, silence while others talk), `meeting_XX/timings.json` and `source.json` (voices) |
 
 - Speech: meeting 1 is 21 s, meeting 2 is 25 s (Kokoro, about 1 minute on the CPU).
+- To repeat the speech-to-text step on the same audio:
+  `uv run python -m datagen.audio stt samples/audio_demo/audio/tracks --project samples/audio_demo --out <new folder>`.
 - Speech to text: 13 of 13 lines back, in the right order, by the right speaker; no event lost its evidence.
   Word differences (punctuation and case ignored): "Okay" → "OK", "7th" → "seventh", "12th" → "twelfth",
   and one real error, "Fine, the 11th" → "Find the eleventh". Every name (Selin, Emre, Deniz) was heard correctly.
