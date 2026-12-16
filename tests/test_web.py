@@ -206,6 +206,58 @@ def test_single_file_upload_transcribes_with_the_chosen_speaker(tmp_path):
     assert rejected.status_code == 400
 
 
+def test_speaker_tracks_accept_wav_mp3_and_m4a_and_refuse_other_files(tmp_path):
+    fake = FakeTranscriber(
+        {
+            b"zeynep": [(0.1, 0.8, "Can, can you take the schema?")],
+            b"can": [(1.0, 1.6, "Yes, I can take it.")],
+            b"ayse": [(2.0, 2.5, "I will review it.")],
+        }
+    )
+    _, client = _client(tmp_path, transcriber=fake)
+    _setup(client)
+    response = client.post(
+        "/api/audio/tracks",
+        files=[
+            ("files", ("Zeynep.wav", b"zeynep", "audio/wav")),
+            ("files", ("Can.mp3", b"can", "audio/mpeg")),
+            ("files", ("recording-3.m4a", b"ayse", "audio/mp4")),
+        ],
+        data={"speakers": json.dumps(["Zeynep", "Can", "Ayşe"])},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [line["speaker"] for line in body["lines"]] == ["Zeynep", "Can", "Ayşe"]
+    assert sorted(Path(p).suffix for p in fake.paths) == [".m4a", ".mp3", ".wav"]
+    refused = client.post(
+        "/api/audio/tracks",
+        files=[("files", ("Can.ogg", b"can", "audio/ogg"))],
+        data={"speakers": json.dumps(["Can"])},
+    )
+    assert refused.status_code == 400
+    assert ".m4a, .mp3, .wav" in refused.json()["message"]
+
+
+def test_a_track_speaker_must_be_a_team_member_exactly(tmp_path):
+    """No accent or spelling tolerance: a file named after someone not on the team needs a chosen speaker."""
+    fake = FakeTranscriber({b"x": [(0.0, 0.5, "Hello.")]})
+    _, client = _client(tmp_path, transcriber=fake)
+    _setup(client)
+    response = client.post(
+        "/api/audio/tracks",
+        files=[("files", ("Zeynép.wav", b"x", "audio/wav"))],    # the team member is Zeynep
+        data={"speakers": json.dumps([""])},
+    )
+    assert response.status_code == 400
+    assert "not on this team" in response.json()["message"]
+    alias = client.post(                                           # a team alias still names the speaker
+        "/api/audio/tracks",
+        files=[("files", ("Ayse.wav", b"x", "audio/wav"))],
+        data={"speakers": json.dumps([""])},
+    )
+    assert alias.status_code == 200 and alias.json()["lines"][0]["speaker"] == "Ayşe"
+
+
 def test_multi_speaker_tracks_merge_in_time_order(tmp_path):
     fake = FakeTranscriber(
         {

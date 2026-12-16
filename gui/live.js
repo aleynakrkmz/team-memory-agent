@@ -18,6 +18,10 @@
   let shownMeeting = null;
   let listening = null;
   let recording = null;
+  // Speaker tracks waiting to be transcribed: { key, file, url, speaker, guessed, seconds }
+  let pendingTracks = [];
+  let tracksBusy = false;
+  const TRACK_TYPES = [".wav", ".mp3", ".m4a"];
 
   const $ = (id) => document.getElementById(id);
 
@@ -237,9 +241,13 @@
             <button type="submit" ${locked ? "disabled" : ""}>Upload one file</button>
           </form>
           <form id="track-form" class="stack">
-            <input id="track-files" type="file" accept=".wav,audio/wav" multiple ${locked ? "disabled" : ""}>
-            <div id="track-labels"></div>
-            <button type="submit" ${locked ? "disabled" : ""}>Upload speaker tracks</button>
+            <div id="track-zone" class="drop${locked ? " off" : ""}" tabindex="${locked ? "-1" : "0"}" role="button" aria-label="Add speaker recordings: drop files here or press Enter to choose files">
+              <b>Drop one recording per speaker here</b>
+              <span class="meta">or <span class="link-like">choose files</span> · .wav, .mp3 or .m4a</span>
+              <span class="meta">Use the recordings of one meeting, all started at the same moment (for example a per-participant export from Zoom, Teams or Meet). The speaker is the file name when it matches a team member; otherwise choose it below.</span>
+              <input id="track-files" type="file" accept=".wav,.mp3,.m4a,audio/wav,audio/mpeg,audio/mp4,audio/x-m4a" multiple hidden ${locked ? "disabled" : ""}>
+            </div>
+            <div id="track-list"></div>
           </form>
         </div>
         <h2 style="margin-top:18px">Recordings</h2>
@@ -360,21 +368,7 @@
       data.append("source", "upload");
       await sendAudio("/api/audio/clip", data);
     };
-    $("track-files").onchange = renderTrackLabels;
-    $("track-form").onsubmit = async (event) => {
-      event.preventDefault();
-      const files = [...$("track-files").files];
-      if (!files.length) return fail(new Error("Choose one .wav file per speaker."));
-      const data = new FormData();
-      const labels = [];
-      files.forEach((file, index) => {
-        data.append("files", file);
-        const select = document.querySelector(`[data-track="${index}"]`);
-        labels.push(select ? select.value : "");
-      });
-      data.append("speakers", JSON.stringify(labels));
-      await sendAudio("/api/audio/tracks", data);
-    };
+    bindTracks();
     $("run-agent").onclick = async () => {
       traceLines = [];
       paintTrace();
@@ -463,12 +457,159 @@
     }
   }
 
-  function renderTrackLabels() {
-    const files = [...$("track-files").files];
-    $("track-labels").innerHTML = files.map((file, index) => {
+  // ---------- speaker tracks: drag and drop, or choose files ----------
+  function trackKey(file) {
+    return `${file.name}|${file.size}|${file.lastModified}`;
+  }
+
+  function addTrackFiles(fileList) {
+    const skipped = [];
+    for (const file of fileList) {
+      const ext = (file.name.match(/\.[^.]+$/) || [""])[0].toLowerCase();
+      if (!TRACK_TYPES.includes(ext)) {
+        skipped.push(file.name);
+        continue;
+      }
+      const key = trackKey(file);
+      if (pendingTracks.some((t) => t.key === key)) continue;
       const guessed = guessSpeaker(file.name);
-      return `<div class="tools"><span class="grow">${esc(file.name)}</span><select data-track="${index}" aria-label="Speaker for ${esc(file.name)}">${speakerOptions(guessed)}<option value=""${!guessed ? " selected" : ""}>From filename</option></select></div>`;
+      const track = { key, file, url: URL.createObjectURL(file), speaker: guessed, guessed: Boolean(guessed), seconds: null };
+      pendingTracks.push(track);
+      const probe = new Audio();
+      probe.preload = "metadata";
+      probe.onloadedmetadata = () => {
+        track.seconds = Number.isFinite(probe.duration) ? probe.duration : null;
+        paintTracks();
+      };
+      probe.src = track.url;
+    }
+    if (skipped.length) {
+      fail(new Error(`Not added (use .wav, .mp3 or .m4a): ${skipped.join(", ")}`));
+    }
+    paintTracks();
+  }
+
+  function clearTracks() {
+    pendingTracks.forEach((t) => URL.revokeObjectURL(t.url));
+    pendingTracks = [];
+  }
+
+  function trackProblems() {
+    const missing = pendingTracks.filter((t) => !t.speaker).map((t) => t.file.name);
+    const counts = {};
+    pendingTracks.forEach((t) => { if (t.speaker) counts[t.speaker] = (counts[t.speaker] || 0) + 1; });
+    const twice = Object.keys(counts).filter((name) => counts[name] > 1);
+    const members = ((session && session.members) || []).map((m) => m.name);
+    const silent = members.filter((name) => !counts[name]);
+    return { missing, twice, silent };
+  }
+
+  function minutes(seconds) {
+    if (seconds == null) return "…";
+    const s = Math.round(seconds);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  function paintTracks() {
+    const box = $("track-list");
+    if (!box) return;
+    if (!pendingTracks.length) {
+      box.innerHTML = "";
+      return;
+    }
+    const members = ((session && session.members) || []).map((m) => m.name);
+    const rows = pendingTracks.map((t, index) => {
+      const options = [`<option value=""${t.speaker ? "" : " selected"}>Choose speaker</option>`]
+        .concat(members.map((name) => `<option value="${esc(name)}"${name === t.speaker ? " selected" : ""}>${esc(name)}</option>`))
+        .join("");
+      const how = !t.speaker
+        ? '<span class="badge invalid">no speaker</span>'
+        : (t.guessed ? '<span class="badge">from file name</span>' : '<span class="badge">chosen</span>');
+      return `<div class="track-row" data-index="${index}">
+        <span class="grow track-name" title="${esc(t.file.name)}">${esc(t.file.name)}</span>
+        <span class="meta">${minutes(t.seconds)}</span>
+        <audio controls preload="none" src="${t.url}" aria-label="Play ${esc(t.file.name)}"></audio>
+        <select data-track-speaker="${index}" aria-label="Speaker for ${esc(t.file.name)}" ${tracksBusy ? "disabled" : ""}>${options}</select>
+        ${how}
+        <button type="button" data-track-remove="${index}" aria-label="Remove ${esc(t.file.name)}" ${tracksBusy ? "disabled" : ""}>Remove</button>
+      </div>`;
     }).join("");
+    const { missing, twice, silent } = trackProblems();
+    const notes = [];
+    if (missing.length) notes.push(`<p class="warn">Choose a speaker for: ${esc(missing.join(", "))}.</p>`);
+    if (twice.length) notes.push(`<p class="warn">More than one file is set to ${esc(twice.join(", "))}. Each speaker needs one track.</p>`);
+    if (silent.length) notes.push(`<p class="meta">No track for ${esc(silent.join(", "))}. That is fine if they did not speak.</p>`);
+    const ready = !missing.length && !twice.length && !tracksBusy;
+    const label = tracksBusy
+      ? `Transcribing ${pendingTracks.length} track${pendingTracks.length === 1 ? "" : "s"}…`
+      : `Transcribe ${pendingTracks.length} track${pendingTracks.length === 1 ? "" : "s"}`;
+    box.innerHTML = `<div class="stack">${rows}</div>${notes.join("")}
+      <div class="tools"><button type="submit" class="primary" ${ready ? "" : "disabled"}>${label}</button>
+      <button type="button" id="track-clear" ${tracksBusy ? "disabled" : ""}>Clear</button>
+      <span class="meta" id="track-state">${tracksBusy ? "faster-whisper is transcribing each track; the lines appear in time order." : ""}</span></div>`;
+    box.querySelectorAll("[data-track-speaker]").forEach((select) => {
+      select.onchange = () => {
+        const t = pendingTracks[Number(select.dataset.trackSpeaker)];
+        t.speaker = select.value;
+        t.guessed = false;
+        paintTracks();
+      };
+    });
+    box.querySelectorAll("[data-track-remove]").forEach((button) => {
+      button.onclick = () => {
+        const [t] = pendingTracks.splice(Number(button.dataset.trackRemove), 1);
+        if (t) URL.revokeObjectURL(t.url);
+        paintTracks();
+      };
+    });
+    $("track-clear").onclick = () => { clearTracks(); paintTracks(); };
+  }
+
+  function bindTracks() {
+    const zone = $("track-zone");
+    const input = $("track-files");
+    if (!zone || !input) return;
+    const off = () => session.locked || tracksBusy;
+    zone.onclick = (event) => { if (event.target !== input && !off()) input.click(); };
+    zone.onkeydown = (event) => {
+      if ((event.key === "Enter" || event.key === " ") && !off()) {
+        event.preventDefault();
+        input.click();
+      }
+    };
+    input.onchange = () => { addTrackFiles([...input.files]); input.value = ""; };
+    zone.ondragover = (event) => {
+      event.preventDefault();
+      if (!off()) zone.classList.add("over");
+    };
+    zone.ondragleave = () => zone.classList.remove("over");
+    zone.ondrop = (event) => {
+      event.preventDefault();
+      zone.classList.remove("over");
+      if (off()) return;
+      addTrackFiles([...(event.dataTransfer && event.dataTransfer.files ? event.dataTransfer.files : [])]);
+    };
+    $("track-form").onsubmit = async (event) => {
+      event.preventDefault();
+      const { missing, twice } = trackProblems();
+      if (!pendingTracks.length || missing.length || twice.length || tracksBusy) return;
+      const data = new FormData();
+      pendingTracks.forEach((t) => data.append("files", t.file, t.file.name));
+      data.append("speakers", JSON.stringify(pendingTracks.map((t) => t.speaker)));
+      tracksBusy = true;
+      paintTracks();
+      try {
+        await api("/api/audio/tracks", { method: "POST", body: data });
+        clearTracks();
+        tracksBusy = false;
+        await refreshAll();
+      } catch (error) {
+        tracksBusy = false;
+        paintTracks();
+        fail(error);
+      }
+    };
+    paintTracks();
   }
 
   function guessSpeaker(filename) {
