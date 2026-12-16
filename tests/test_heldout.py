@@ -1,11 +1,12 @@
 """Held-out runner and the compare columns it feeds. Sample projects and fixtures only."""
 
+import csv
 import json
 from pathlib import Path
 
 import pytest
 
-from eval.compare import pass_table, repeats, rows, totals
+from eval.compare import markdown, pass_table, repeats, rows, totals
 from eval.run_heldout import (
     assess_meeting,
     audio_plan,
@@ -25,7 +26,7 @@ AUDIO = ROOT / "samples" / "audio_demo"
 
 def _write_run(folder: Path, *, project: str, configuration: str, mode: str, f1: float,
                tp: int, fp: int, fn: int, workload=None, clarification=None, seconds=1.0,
-               execution="mock", model="qwen3:8b"):
+               execution="mock", model="qwen3:8b", by_type=None, field_problems=None, row_results=None):
     folder.mkdir(parents=True)
     (folder / "run_record.json").write_text(json.dumps({
         "project": project, "configuration": configuration, "mode": mode,
@@ -37,6 +38,10 @@ def _write_run(folder: Path, *, project: str, configuration: str, mode: str, f1:
         "meetings": [{"meeting": 1, "stop_reason": "completed", "extraction_fallback": False,
                       "case_outcomes": {}, "seconds": seconds, "pipeline": {}}],
     }
+    if by_type is not None:
+        scores["change_f1"]["by_type"] = by_type
+    if field_problems is not None:
+        scores["change_f1"]["field_problems"] = field_problems
     if workload is not None:
         scores["workload"] = workload
     if clarification is not None:
@@ -44,6 +49,22 @@ def _write_run(folder: Path, *, project: str, configuration: str, mode: str, f1:
     if mode == "carry":
         scores["task_state"] = {"mean_accuracy": 1.0}
     (folder / "scores.json").write_text(json.dumps(scores), encoding="utf-8")
+    if row_results is not None:
+        with (folder / "rows.csv").open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=["result"])
+            writer.writeheader()
+            for result in row_results:
+                writer.writerow({"result": result})
+
+
+def _counts(tp, fp, fn, f1):
+    return {"tp": tp, "fp": fp, "fn": fn, "precision": None, "recall": None, "f1": f1}
+
+
+def _all_types(**overrides):
+    block = {name: _counts(0, 0, 0, None) for name in ("create", "assign", "set_due_date", "complete", "cancel")}
+    block.update(overrides)
+    return block
 
 
 def test_text_plan_is_the_contract_matrix_and_ablations_stay_reset():
@@ -173,6 +194,9 @@ def test_runner_on_demo_b1_writes_compare_budget_and_resumes(tmp_path):
     assert isinstance(carry_row["questions asked"], int)
     compare = (out / "compare" / "text.md").read_text(encoding="utf-8")
     assert "asking recall" in compare and "f1 per project mean (min-max)" in compare
+    assert "f1 create" in compare and "wrong rows" in compare and "field problems" in compare
+    assert isinstance(carry_row["wrong rows"], int)
+    assert carry_row["f1 create"] != "not measured"
     budget = json.loads((out / "budget.json").read_text(encoding="utf-8"))
     assert budget["meetings"] and all(m["configuration"] == "b1" for m in budget["meetings"])
     assert all(m["calls"] == 0 and m["tokens"] == 0 for m in budget["meetings"])
@@ -229,6 +253,192 @@ def test_audio_condition_transcribes_tracks_then_scores_b1(tmp_path):
     assert len(text_scores) == 2
     # The mixed wav was not the tracks folder.
     assert "meeting_01.wav" not in (out / "audio_projects" / "audio_demo" / "audio_condition.json").read_text()
+
+
+def test_compare_summary_adds_per_type_f1_and_near_miss_counts(tmp_path):
+    """Per-type F1 is pooled from the scorer's by_type counts. Near misses are wrong rows and field problems.
+    A scores.json that never stored them is 'not measured', never zero. A stored zero stays zero."""
+    one = _all_types(create=_counts(1, 0, 0, 1.0), assign=_counts(0, 1, 1, 0.0))
+    two = _all_types(create=_counts(1, 1, 0, 0.667), assign=_counts(1, 0, 0, 1.0))
+    _write_run(tmp_path / "one", project="one", configuration="agent", mode="reset", f1=0.5, tp=1, fp=1, fn=1,
+               by_type=one, field_problems={"owner wrong": 1}, row_results=["wrong", "correct"])
+    _write_run(tmp_path / "two", project="two", configuration="agent", mode="reset", f1=0.8, tp=2, fp=1, fn=0,
+               by_type=two, field_problems={"due_date missing": 1}, row_results=["correct", "missed"])
+    _write_run(tmp_path / "old", project="old", configuration="b1", mode="reset", f1=1.0, tp=1, fp=0, fn=0)
+    empty = _all_types()
+    _write_run(tmp_path / "empty", project="empty", configuration="b2", mode="reset", f1=0.0, tp=0, fp=0, fn=0,
+               by_type=empty, field_problems={}, row_results=["correct", "missed"])
+
+    table = rows([tmp_path / "one", tmp_path / "two", tmp_path / "old", tmp_path / "empty"])
+    by_project = {row["project"]: row for row in table}
+    assert by_project["one"]["f1 create"] == 1.0
+    assert by_project["one"]["f1 assign"] == 0.0
+    assert by_project["one"]["f1 cancel"] == ""
+    assert by_project["one"]["wrong rows"] == 1
+    assert by_project["one"]["field problems"] == "owner wrong 1"
+    assert by_project["two"]["wrong rows"] == 0
+    assert by_project["old"]["f1 create"] == "not measured"
+    assert by_project["old"]["wrong rows"] == "not measured"
+    assert by_project["old"]["field problems"] == "not measured"
+    assert by_project["empty"]["wrong rows"] == 0
+    assert by_project["empty"]["field problems"] == "0"
+    assert by_project["empty"]["f1 create"] == ""
+
+    pooled = {row["configuration"]: row for row in totals(table)}
+    assert pooled["agent"]["f1 create"] == 0.8
+    assert pooled["agent"]["f1 assign"] == 0.5
+    assert pooled["agent"]["f1 cancel"] == ""
+    assert pooled["agent"]["wrong rows"] == 1
+    assert pooled["agent"]["field problems"] == "due_date missing 1, owner wrong 1"
+    assert pooled["b1"]["f1 create"] == "not measured"
+    assert pooled["b1"]["wrong rows"] == "not measured"
+    assert pooled["b1"]["field problems"] == "not measured"
+    assert pooled["b2"]["wrong rows"] == 0
+    assert pooled["b2"]["field problems"] == "0"
+    # Existing columns stay, and the new ones are only appended.
+    agent_keys = list(pooled["agent"])
+    assert agent_keys.index("f1") < agent_keys.index("f1 per project mean (min-max)")
+    assert agent_keys.index("resolution rate mean (min-max)") < agent_keys.index("f1 create")
+    text = markdown(table)
+    assert "f1 create" in text and "not measured" in text
+    assert "_tp" not in text and "_field" not in text
+
+    for rep, create, wrong in ((1, _counts(1, 0, 0, 1.0), ["wrong"]), (2, _counts(0, 1, 1, 0.0), ["correct"])):
+        block = _all_types(create=create)
+        _write_run(tmp_path / f"rep{rep}" / "run", project="one", configuration="agent", mode="reset",
+                   f1=create["f1"], tp=create["tp"], fp=create["fp"], fn=create["fn"],
+                   by_type=block, field_problems={}, row_results=wrong)
+    summary = repeats([tmp_path / "rep1", tmp_path / "rep2"])[0]
+    assert summary["f1 create mean (min-max)"] == "0.500 (0.000-1.000)"
+    assert summary["wrong rows"] == 1
+    assert summary["field problems"] == "0"
+    passed = pass_table([tmp_path / "rep1", tmp_path / "rep2"])[0]
+    assert passed["f1 create"] == 0.5
+    assert passed["wrong rows"] == 1
+    assert passed["field problems"] == "0"
+
+
+def test_wall_clock_cap_stops_new_runs_records_not_measured_and_resumes(tmp_path, monkeypatch):
+    """The cap is checked before a slot starts. A finished slot is kept. A slot not started is
+    'not measured', never a zero score. The same output folder resumes."""
+    session = {"t": 0.0}
+
+    def clock():
+        return session["t"]
+
+    def fake_trial(project, configuration, mode, out_root, client=None, say=print, denial=None):
+        session["t"] += 100.0
+        folder = out_root / f"{configuration}-{mode}"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "run_record.json").write_text(json.dumps({
+            "project": project.name, "configuration": configuration, "mode": mode,
+            "project_path": str(project), "execution_mode": "mock", "model": {"model": "none"},
+        }), encoding="utf-8")
+        (folder / "scores.json").write_text(json.dumps({
+            "change_f1": {"all": {"precision": 1, "recall": 1, "f1": 1, "tp": 1, "fp": 0, "fn": 0},
+                          "unsupported_rate_proxy": 0},
+            "meetings": [{"meeting": 1, "stop_reason": "completed", "extraction_fallback": False,
+                          "case_outcomes": {}, "seconds": 1.0, "pipeline": {}}],
+        }), encoding="utf-8")
+        return folder
+
+    monkeypatch.setattr("eval.run_heldout.run_trial", fake_trial)
+    out = tmp_path / "out"
+    messages: list[str] = []
+    # 50 seconds. The first slot starts at 0; the trial then moves the clock by 100 seconds.
+    assert run_heldout([DEMO], out, repeats=1, configs=["b1"], max_hours=50 / 3600, clock=clock,
+                       say=messages.append) == 0
+    scores = list((out / "text").rglob("scores.json"))
+    assert len(scores) == 1
+    missing = json.loads((out / "not_measured.json").read_text(encoding="utf-8"))
+    assert len(missing) == 1
+    assert missing[0]["status"] == "not measured"
+    assert missing[0]["configuration"] == "b1"
+    assert missing[0]["f1"] == "not measured"
+    assert "0" not in str(missing[0]["f1"])
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["max_hours"] == 50 / 3600
+    assert manifest["cap_reached"] is True
+    assert manifest["elapsed_seconds"] >= 100
+    assert manifest["invocations"][0]["repeats"] == 1
+    assert manifest["invocations"][0]["configs"] == ["b1"]
+    budget = json.loads((out / "budget.json").read_text(encoding="utf-8"))
+    assert budget["max_hours"] == 50 / 3600
+    assert budget["elapsed_seconds"] >= 100
+    assert budget["cap_reached"] is True
+    compare = (out / "compare" / "text.md").read_text(encoding="utf-8")
+    assert "not measured" in compare
+    assert any("not measured" in line for line in messages)
+
+    # Still over the same cap: the finished slot is skipped, the other stays not measured.
+    session["t"] = 0.0
+    held: list[str] = []
+    assert run_heldout([DEMO], out, repeats=1, configs=["b1"], max_hours=50 / 3600, clock=clock,
+                       say=held.append) == 0
+    assert len(list((out / "text").rglob("scores.json"))) == 1
+    assert any(line.startswith("skip ") for line in held)
+    assert len(json.loads((out / "not_measured.json").read_text(encoding="utf-8"))) == 1
+
+    # A later invocation under the default 30 hours finishes the remaining slot.
+    session["t"] = 0.0
+    resumed: list[str] = []
+    assert run_heldout([DEMO], out, repeats=1, configs=["b1"], clock=clock, say=resumed.append) == 0
+    assert len(list((out / "text").rglob("scores.json"))) == 2
+    assert json.loads((out / "not_measured.json").read_text(encoding="utf-8")) == []
+    assert any(line.startswith("skip ") for line in resumed)
+    finished = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert finished["cap_reached"] is False
+    assert finished["max_hours"] == 30
+    assert len(finished["invocations"]) == 3
+    assert finished["elapsed_seconds"] >= 200
+
+
+def test_max_hours_zero_disables_the_cap(tmp_path, monkeypatch):
+    session = {"t": 0.0}
+
+    def clock():
+        return session["t"]
+
+    def fake_trial(project, configuration, mode, out_root, client=None, say=print, denial=None):
+        session["t"] += 100_000.0
+        folder = out_root / f"{configuration}-{mode}"
+        folder.mkdir(parents=True)
+        (folder / "run_record.json").write_text(json.dumps({
+            "project": project.name, "configuration": configuration, "mode": mode,
+            "project_path": str(project), "execution_mode": "mock", "model": {"model": "none"},
+        }), encoding="utf-8")
+        (folder / "scores.json").write_text(json.dumps({
+            "change_f1": {"all": {"precision": 1, "recall": 1, "f1": 1, "tp": 1, "fp": 0, "fn": 0},
+                          "unsupported_rate_proxy": 0},
+            "meetings": [{"meeting": 1, "stop_reason": "completed", "extraction_fallback": False,
+                          "case_outcomes": {}, "seconds": 1.0, "pipeline": {}}],
+        }), encoding="utf-8")
+        return folder
+
+    monkeypatch.setattr("eval.run_heldout.run_trial", fake_trial)
+    out = tmp_path / "out"
+    assert run_heldout([DEMO], out, repeats=1, configs=["b1"], max_hours=0, clock=clock, say=lambda *_: None) == 0
+    assert len(list((out / "text").rglob("scores.json"))) == 2
+    assert json.loads((out / "not_measured.json").read_text(encoding="utf-8")) == []
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["max_hours"] == 0
+    assert manifest["cap_reached"] is False
+
+
+def test_cli_max_hours_defaults_to_thirty_and_rejects_a_negative(monkeypatch, tmp_path):
+    seen = {}
+
+    def fake(projects, out, **kwargs):
+        seen.update(kwargs)
+        return 0
+
+    monkeypatch.setattr("eval.run_heldout.run_heldout", fake)
+    assert main([str(DEMO), "--out", str(tmp_path / "a"), "--repeats", "1", "--configs", "b1"]) == 0
+    assert seen["max_hours"] == 30
+    assert main([str(DEMO), "--out", str(tmp_path / "b"), "--max-hours", "0", "--repeats", "1", "--configs", "b1"]) == 0
+    assert seen["max_hours"] == 0
+    with pytest.raises(SystemExit):
+        main([str(DEMO), "--out", str(tmp_path / "c"), "--max-hours", "-1", "--repeats", "1", "--configs", "b1"])
 
 
 def test_cli_dry_plan_does_not_score_and_requires_a_name_for_several_tracks(tmp_path, capsys):

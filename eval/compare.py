@@ -16,13 +16,22 @@ that was not stored is "not measured", never zero. A reset-to-gold run has no wo
 A denied-approval run adds four counts (approvals requested, approvals denied, denied but applied, re-proposals
 after denial). A run made without that switch leaves the cells blank. The repeat table and the first-pass table
 do not gain these columns.
+
+Per-type micro F1 is read from `scores.json` `change_f1.by_type` (the same block `report.md` prints). The pooled
+tables and the pass table add those counts up and compute F1 once per change type. The repeat table reports the
+mean and range of that per-repeat F1. Near misses are the scorer's `wrong` rows (`rows.csv` column `result`) and
+its field problems (`change_f1.field_problems`). A missing block is "not measured", never zero. A type with no
+rows has an empty F1. A run that stored no field problems as an empty object, or no wrong rows, stays 0.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 from pathlib import Path
+
+from eval.scorer import TYPES
 
 
 def _total(scores: dict, key: str):
@@ -210,6 +219,7 @@ def rows(folders: list[Path]) -> list[dict]:
             continue
         scores, record = json.loads(s.read_text()), json.loads(r.read_text())
         a = scores["change_f1"]["all"]
+        problems, raw_problems = _field_problems(scores)
         out.append({
             "project": record["project"], "configuration": _configuration(record), "ablation": _ablation(record),
             "mode": record["mode"],
@@ -225,6 +235,10 @@ def rows(folders: list[Path]) -> list[dict]:
             **_workload_cells(scores),
             **_clarification_cells(scores),
             "meetings over 5 min": _over_time(scores),
+            **_per_type_cells(scores),
+            "wrong rows": _wrong_rows(f),
+            "field problems": problems,
+            "_field_problems": raw_problems,
         })
     return sorted(out, key=lambda x: (x["project"], x["mode"], x["configuration"], x["ablation"], x["run"]))
 
@@ -249,7 +263,7 @@ def totals(table: list[dict]) -> list[dict]:
         out.append({"configuration": config, "ablation": ablation, "mode": mode, "execution": execution,
                     "model": model, "projects": len(rs),
                     "precision": p, "recall": rc, "f1": f1, "tp/fp/fn": f"{tp}/{fp}/{fn}",
-                    **_added_metrics(rs, mode)})
+                    **_added_metrics(rs, mode), **_pool_type_f1(rs), **_pool_near_miss(rs)})
     return out
 
 
@@ -288,7 +302,7 @@ def repeats(folders: list[Path]) -> list[dict]:
                     "projects": ts[0]["projects"], "precision mean (min-max)": stat("precision"),
                     "recall mean (min-max)": stat("recall"), "f1 mean (min-max)": stat("f1"),
                     "tp/fp/fn per repeat": ", ".join(t["tp/fp/fn"] for t in ts),
-                    **_added_metrics(flat, mode)})
+                    **_added_metrics(flat, mode), **_repeat_type_means(ts), **_pool_near_miss(flat)})
     return out
 
 
@@ -342,14 +356,144 @@ def pass_table(folders: list[Path]) -> list[dict]:
             "fallbacks": sum(r["fallbacks"] for r in rs), "stopped cases": sum(r["stopped cases"] for r in rs),
             **_added_metrics(rs, mode),
             "meetings over 5 min": _over_time_sum(rs),
+            **_pool_type_f1(rs),
+            **_pool_near_miss(rs),
         })
+    return out
+
+
+def _micro_f1(tp: int, fp: int, fn: int):
+    """Same rounding as eval.scorer.change_f1. Empty when that type has no rows."""
+    precision = tp / (tp + fp) if tp + fp else None
+    recall = tp / (tp + fn) if tp + fn else None
+    if precision and recall:
+        return round(2 * precision * recall / (precision + recall), 3)
+    if precision is not None and recall is not None:
+        return 0.0
+    return ""
+
+
+def _type_counts(scores: dict, name: str):
+    change = scores.get("change_f1")
+    if not isinstance(change, dict):
+        return None
+    by_type = change.get("by_type")
+    if not isinstance(by_type, dict) or not isinstance(by_type.get(name), dict):
+        return None
+    block = by_type[name]
+    tp, fp, fn = block.get("tp"), block.get("fp"), block.get("fn")
+    if not all(_number(value) for value in (tp, fp, fn)):
+        return None
+    return int(tp), int(fp), int(fn), block.get("f1")
+
+
+def _per_type_cells(scores: dict) -> dict:
+    cells = {}
+    for name in TYPES:
+        counted = _type_counts(scores, name)
+        if counted is None:
+            cells[f"f1 {name}"] = "not measured"
+            cells[f"_counts {name}"] = "not measured"
+            continue
+        tp, fp, fn, f1 = counted
+        if f1 is None:
+            shown = ""
+        elif _number(f1):
+            shown = f1
+        else:
+            shown = "not measured"
+        cells[f"f1 {name}"] = shown
+        cells[f"_counts {name}"] = f"{tp}/{fp}/{fn}"
+    return cells
+
+
+def _wrong_rows(folder: Path):
+    path = folder / "rows.csv"
+    if not path.is_file():
+        return "not measured"
+    try:
+        with path.open(newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle)
+            if not reader.fieldnames or "result" not in reader.fieldnames:
+                return "not measured"
+            return sum(1 for row in reader if (row.get("result") or "") == "wrong")
+    except OSError:
+        return "not measured"
+
+
+def _format_problems(problems: dict) -> str:
+    if not problems:
+        return "0"
+    return ", ".join(f"{key} {problems[key]}" for key in sorted(problems))
+
+
+def _field_problems(scores: dict):
+    """Public cell, plus the raw counter. None means the run did not store field problems."""
+    change = scores.get("change_f1")
+    if not isinstance(change, dict) or "field_problems" not in change or not isinstance(change.get("field_problems"), dict):
+        return "not measured", None
+    cleaned = {}
+    for key, value in change["field_problems"].items():
+        if not _number(value):
+            return "not measured", None
+        cleaned[str(key)] = int(value)
+    return _format_problems(cleaned), cleaned
+
+
+def _pool_type_f1(rs: list[dict]) -> dict:
+    """Micro F1 per change type. One run without by_type makes the cell 'not measured', not zero."""
+    out = {}
+    for name in TYPES:
+        counts = [r.get(f"_counts {name}", "not measured") for r in rs]
+        if any(item in ("", "not measured", None) for item in counts):
+            out[f"f1 {name}"] = "not measured"
+            continue
+        tp = fp = fn = 0
+        for item in counts:
+            a, b, c = (int(part) for part in str(item).split("/"))
+            tp += a
+            fp += b
+            fn += c
+        out[f"f1 {name}"] = _micro_f1(tp, fp, fn)
+    return out
+
+
+def _pool_near_miss(rs: list[dict]) -> dict:
+    wrongs = [r.get("wrong rows", "not measured") for r in rs]
+    if any(not _number(value) for value in wrongs):
+        wrong = "not measured"
+    else:
+        wrong = sum(int(value) for value in wrongs)
+    raws = [r.get("_field_problems", None) for r in rs]
+    if any(not isinstance(item, dict) for item in raws):
+        problems = "not measured"
+    else:
+        merged: dict[str, int] = {}
+        for item in raws:
+            for key, value in item.items():
+                merged[key] = merged.get(key, 0) + int(value)
+        problems = _format_problems(merged)
+    return {"wrong rows": wrong, "field problems": problems}
+
+
+def _repeat_type_means(per_repeat: list[dict]) -> dict:
+    """Mean and min-max of each repeat's pooled per-type F1. A blank type (no rows) is left out of the mean."""
+    out = {}
+    for name in TYPES:
+        values = [row.get(f"f1 {name}", "not measured") for row in per_repeat]
+        label = f"f1 {name} mean (min-max)"
+        if any(value == "not measured" for value in values):
+            out[label] = "not measured"
+            continue
+        numbers = [float(value) for value in values if _number(value)]
+        out[label] = _mean_range(numbers) if numbers else ""
     return out
 
 
 def markdown(table: list[dict]) -> str:
     if not table:
         return "No runs found.\n"
-    cols = list(table[0])
+    cols = [col for col in table[0] if not str(col).startswith("_")]
     lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
     lines += ["| " + " | ".join(str(r[c]) for c in cols) + " |" for r in table]
     return "\n".join(lines) + "\n"
