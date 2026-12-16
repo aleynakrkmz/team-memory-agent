@@ -12,14 +12,19 @@ from app.transcript import find_agent_inputs, load_meeting  # noqa: E402
 from datagen.audio import (  # noqa: E402
     Placed,
     Segment,
+    edit_counts,
+    meeting_wer,
+    normalize_words,
     overlap_map,
     place_lines,
     remap_evidence,
     segments_to_lines,
     split_on_pauses,
     stt_project,
+    total_wer,
     tts_project,
     voice_for,
+    wer_project,
 )
 from tests.demo_support import ROOT  # noqa: E402
 
@@ -118,6 +123,64 @@ def test_words_are_split_into_lines_at_long_pauses():
     words = [(0.0, 0.4, " Quick"), (0.42, 1.2, " updates please."), (11.6, 12.0, " Fine,"), (12.1, 13.1, " the 11th.")]
     assert split_on_pauses(words) == [(0.0, 1.2, "Quick updates please."), (11.6, 13.1, "Fine, the 11th.")]
     assert split_on_pauses([]) == []
+
+
+def test_words_are_normalized_before_counting():
+    raw = normalize_words("Okay, Emre -- I'll do it by the seventh!", canonical=False)
+    assert raw == ["okay", "emre", "i'll", "do", "it", "by", "the", "seventh"]
+    assert normalize_words("Okay, Emre -- I'll do it by the seventh!") == ["ok", "emre", "i'll", "do", "it", "by", "the", "7th"]
+
+
+def test_numbers_and_spellings_have_one_form():
+    same = [("Fine, the 11th.", "fine the eleventh"), ("by the twenty-first", "By the 21st"),
+            ("twenty one tasks", "21 tasks"), ("Okay.", "OK"), ("the 3 rd", "the third"), ("one", "1")]
+    for a, b in same:
+        assert normalize_words(a) == normalize_words(b), (a, b)
+    assert normalize_words("Fine") != normalize_words("Find")      # a real mishearing stays an error
+
+
+def test_edit_counts_separates_substitutions_deletions_and_insertions():
+    assert edit_counts(["a", "b", "c"], ["a", "b", "c"]) == (0, 0, 0)
+    assert edit_counts(["fine", "the", "11th"], ["find", "the", "eleventh"]) == (2, 0, 0)
+    assert edit_counts(["a", "b", "c"], ["a", "c"]) == (0, 1, 0)
+    assert edit_counts(["a", "c"], ["a", "b", "c"]) == (0, 0, 1)
+    assert edit_counts([], ["a"]) == (0, 0, 1)
+    assert edit_counts(["a"], []) == (0, 1, 0)
+
+
+def test_meeting_wer_compares_each_speaker_with_themselves():
+    ref = [("Ali", "We ship on Friday."), ("Can", "Okay.")]
+    # Can's line came back first (moved in time) and one of Ali's words was misheard
+    hyp = [("Can", "OK"), ("Ali", "We shop on Friday")]
+    r = meeting_wer(ref, hyp)                        # "Okay" = "OK"; only "ship" -> "shop" is an error
+    assert (r["reference_words"], r["substitutions"], r["deletions"], r["insertions"]) == (5, 1, 0, 0)
+    assert r["wer"] == 0.2
+    assert meeting_wer(ref, hyp, canonical=False)["wer"] == 0.4
+    assert meeting_wer([], [])["wer"] is None
+
+
+def test_total_wer_sums_errors_over_meetings():
+    rows = [{"reference_words": 10, "substitutions": 1, "deletions": 0, "insertions": 0},
+            {"reference_words": 90, "substitutions": 0, "deletions": 2, "insertions": 1}]
+    assert total_wer(rows)["wer"] == 0.04          # 4 / 100, not the mean of 0.10 and 0.033
+
+
+def test_stt_reports_the_word_error_rate(tmp_path):
+    audio = tts_project(DEMO, tmp_path / "audio", synth=fake_synth, rate=RATE, say=lambda _: None)
+    out = stt_project(audio, DEMO, tmp_path / "demo_audio", transcribe=transcribe_from_timings(), say=lambda _: None)
+    report = json.loads((out / "audio_condition.json").read_text())
+    assert report["wer"]["wer"] == 0.0 and report["wer_raw"]["wer"] == 0.0
+    assert all(m["wer"]["wer"] == 0.0 for m in report["meetings"])
+    assert report["events_without_evidence"] == 0
+    assert wer_project(DEMO, out)["total"]["wer"] == 0.0
+
+    meeting, _ = load_meeting(find_agent_inputs(DEMO), 1)
+    lost = meeting.utterances[-1]
+    out = stt_project(audio, DEMO, tmp_path / "demo_lost", transcribe=transcribe_from_timings(drop={lost.id}),
+                      say=lambda _: None)
+    first = json.loads((out / "audio_condition.json").read_text())["meetings"][0]["wer"]
+    assert first["deletions"] == len(normalize_words(lost.text))
+    assert (first["substitutions"], first["insertions"]) == (0, 0)
 
 
 def test_tts_refuses_a_folder_that_exists(tmp_path):
