@@ -8,6 +8,9 @@
 Every row says the configuration, the ablation (empty for the full agent, B1, and B2), the mode, the execution
 mode and the model, so that numbers from different modes are never mixed up (a replay or mock number is not a
 live number). An ablation run is its own row (`agent_a1`, `agent_a2`, `agent_a3`), beside the agent and the baselines.
+A denied-approval run adds four counts (approvals requested, approvals denied, denied but applied, re-proposals
+after denial). A run made without that switch leaves the cells blank. The repeat table and the first-pass table
+do not gain these columns.
 """
 
 from __future__ import annotations
@@ -42,6 +45,20 @@ def _meeting_counts(scores: dict) -> dict:
 
 
 _ABLATON_FROM_CONFIG = {"agent_a1": "a1", "agent_a2": "a2", "agent_a3": "a3"}
+
+
+def _denial_columns(scores: dict) -> dict:
+    """Counts from a denied-approval run. Blank when that run did not turn the switch on."""
+    denial = scores.get("denial")
+    if not denial:
+        return {"approvals requested": "", "approvals denied": "", "denied but applied": "",
+                "reproposals after denial": ""}
+    return {
+        "approvals requested": denial.get("approvals_requested", ""),
+        "approvals denied": denial.get("approvals_denied", ""),
+        "denied but applied": denial.get("denied_but_applied", ""),
+        "reproposals after denial": denial.get("reproposals_after_denial", ""),
+    }
 
 
 def _ablation(record: dict) -> str:
@@ -79,6 +96,7 @@ def rows(folders: list[Path]) -> list[dict]:
             "task state": (scores.get("task_state") or {}).get("mean_accuracy", ""),
             "stop reasons": ", ".join(sorted({m["stop_reason"] for m in scores["meetings"]})),
             **_meeting_counts(scores),
+            **_denial_columns(scores),
             "run": f.name,
         })
     return sorted(out, key=lambda x: (x["project"], x["mode"], x["configuration"], x["ablation"], x["run"]))

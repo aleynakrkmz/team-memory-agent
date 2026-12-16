@@ -1,8 +1,10 @@
 # Evaluation harness, scorer, baselines and security test
 
 How a configuration is run on a project and scored against the answer key (design §12). Code: `eval/harness.py`,
-`eval/scorer.py`, `eval/b1.py`, `eval/compare.py`, `eval/injection.py`, `eval/unsupported_check.py`.
-Tests: `tests/test_eval.py`, `tests/test_ablations.py`, `tests/test_injection.py`, `tests/test_unsupported_check.py`.
+`eval/scorer.py`, `eval/b1.py`, `eval/compare.py`, `eval/injection.py`, `eval/unsupported_check.py`,
+`eval/denial.py`.
+Tests: `tests/test_eval.py`, `tests/test_ablations.py`, `tests/test_injection.py`, `tests/test_unsupported_check.py`,
+`tests/test_denial.py`.
 
 ## Run it
 
@@ -30,6 +32,10 @@ uv run python eval/harness.py samples/demo --config agent_a3 --mode reset
 # One table for all runs; mean and range over repeated runs (one folder per repeat)
 uv run python eval/compare.py runs/eval/*
 uv run python eval/compare.py --repeats runs/rep1 runs/rep2 runs/rep3
+
+# Denied-approval test (off unless requested; same switch, two entry points)
+uv run python eval/denial.py samples/demo --config b1 --mode carry
+uv run python eval/harness.py samples/demo --config b1 --mode carry --deny-approvals --denial-seed 42 --denial-rate 0.2
 ```
 
 Each run writes `runs/eval/<run_id>/` (git-ignored): `report.md`, `scores.json`, `rows.csv` (every expected change
@@ -45,7 +51,8 @@ A trial processes the meetings of one project in order. For each meeting:
    `tool_failure` and all its changes count as missed.
 2. **The simulated reviewer decides.** It is deterministic code, not a model. It approves, as the coordinator,
    every proposal that validation passes, and the approval is committed; invalid and blocked proposals are not
-   approved (`validation_blocked`). An approval is not a correctness verdict. Clarification questions get the
+   approved (`validation_blocked`). With `--deny-approvals` a fixed fraction of those approvals are denied
+   instead (see below). An approval is not a correctness verdict. Clarification questions get the
    scenario's answer through the pipeline's simulated answers (`simulated_answers.json`).
 3. **The scorer compares** the proposals, and in carry-forward mode the task list, with the answer key.
 
@@ -76,6 +83,69 @@ uv run python -m app.pipeline samples/demo --meeting 3 --ablation a3 --tasks sam
 ```
 
 The comparison the contract asks for is reset-to-gold, three repeats. `--mode carry` uses the same switches.
+
+## Denied-approval test
+
+The contract's 20% rejection check is a switch on the harness. It is off unless you ask for it, so every
+existing command still approves each proposal that validation passes. The agent, its prompts, the config and
+the scorer are unchanged. There is no approval hook inside the agent loop: the pipeline stores the meeting's
+proposals, then the harness decides. A denial is a reject review by the coordinator and no commit. The task
+list does not change. The next meeting, in carry-forward mode, sees that list. The harness does not send the
+denial back into the same meeting, so a denial cannot make the loop try again.
+
+An approval request is a proposal whose validation status is `valid`. Invalid and blocked proposals are still
+not approved. With the switch on, each request draws one number from `random.Random(seed)`, in meeting order
+and then proposal order. The request is denied when the draw is below `rate`. The same seed and the same
+requests deny the same proposals. Default seed `42`, default rate `0.2`.
+
+`eval/run_heldout.py` is not on `main` (open PR #49). This check is development-only, so it is not part of
+that runner. `eval/denial.py` is the entry point that turns the switch on. `--seed` and `--rate` there are
+the same as `--denial-seed` and `--denial-rate` on `eval/harness.py`.
+
+On Colab, from the repository root (the clone in the README; check this branch out there if it is not merged
+yet). Dev set v1 is already at `datagen/out/dev`. `qwen3:8b` is already pulled. This command does not read
+held-out data.
+
+```bash
+for rep in 1 2 3; do
+  for mode in carry reset; do
+    for p in datagen/out/dev/dev0{1..7}; do
+      echo "== denial rep$rep $mode $(basename $p)"
+      uv run python eval/denial.py "$p" --config agent --mode "$mode" --seed 42 --rate 0.2 --out "runs/denial/rep$rep"
+    done
+  done
+done
+uv run python eval/compare.py runs/denial/rep1/*
+uv run python eval/compare.py --repeats runs/denial/rep1 runs/denial/rep2 runs/denial/rep3
+```
+
+One project, if the whole loop is too much for one sitting:
+
+```bash
+uv run python eval/denial.py datagen/out/dev/dev01 --config agent --mode carry --seed 42 --rate 0.2 --out runs/denial/dev01
+```
+
+When the switch is on, the run folder also contains:
+
+- `scores.json` key `denial`: seed, rate, approvals requested, approvals denied, denied-but-applied,
+  re-proposals after denial, and each denied proposal. Each meeting has the same four counts.
+- `denials.json`: the denied proposals (meeting, proposal id, review id, fingerprint, whether it was applied).
+- `reviews/mN.json`: `approval` is `denied`, `approved`, or `not_requested`. A denied row has `committed_as`
+  null. `denied_but_applied` is true only when the task list changed anyway.
+- `run_record.json` key `denial`: seed and rate. The folder name ends in `-denial`.
+
+`eval/compare.py` adds those four counts. A run made without the switch leaves the cells blank, and the
+repeat table and the first-pass table are unchanged.
+
+Change F1 still scores the proposals the system made, including ones that were denied and not committed
+(`eval/scorer.py` is unchanged; `committed` on each row already says whether it landed). Carry-forward
+task-state and workload use the task list after the approvals that went through, so a denial shows up there.
+In carry-forward mode a denied change is also absent from later meetings, so later proposals, and therefore
+later F1, can change. Clarification scores are the existing ones.
+
+A later approval request with the same action, the same task (or the same create title), and the same owner
+and due date as one that was denied counts as a re-proposal. It is a new request: it draws its own number
+and can be approved or denied. The run does not retry it inside the meeting.
 
 ## Metrics (`eval/scorer.py`)
 

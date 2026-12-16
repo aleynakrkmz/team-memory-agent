@@ -9,6 +9,9 @@
     uv run python eval/harness.py samples/demo --config agent_a2 --mode reset
     uv run python eval/harness.py samples/demo --config agent --mode reset --ablation no_clarification
 
+    # Denied-approval test (off unless this flag is set; default seed 42, rate 0.2)
+    uv run python eval/harness.py samples/demo --config b1 --mode carry --deny-approvals
+
 A trial processes every meeting of the project in order. Each meeting:
 
 1. **Runs the configuration.** `agent`: the full pipeline (app.pipeline, with the database). `b1`: the rule
@@ -18,6 +21,7 @@ A trial processes every meeting of the project in order. Each meeting:
    (design §11, failure 3) and this is recorded as an extraction fallback.
 2. **Simulated reviewer.** Deterministic code, not a model: every proposal that validation passes is approved
    by the team's coordinator and committed; invalid and blocked proposals are not (`validation_blocked`).
+   `--deny-approvals` denies a fixed fraction of those approval requests instead (eval/denial.py). Off by default.
    Approval is not a correctness verdict: a wrong proposal that passes validation is committed too.
    Clarification questions get the scenario's answer (or "not decided") through the pipeline's simulated answers.
 3. **Scoring** (eval/scorer.py): change F1 in both modes, and task-state accuracy after each meeting in carry mode.
@@ -61,6 +65,7 @@ from app.store.store import MemoryStore  # noqa: E402
 from app.transcript import find_agent_inputs, load_meeting  # noqa: E402
 from app.validate.validate import Issue, Rule2Settings, validate_meeting  # noqa: E402
 from eval.b1 import run_b1  # noqa: E402
+from eval.denial import DenialPolicy, proposal_fingerprint  # noqa: E402
 from eval.scorer import (  # noqa: E402
     change_f1, clarification_scores, score_meeting, state_accuracy, workload_accuracy)
 
@@ -223,26 +228,54 @@ def make_preview(config: str, project: Path, meeting_no: int, db: Path, seed: li
     return preview, events
 
 
-def simulated_review(db: Path, meeting_no: int, settings: Rule2Settings, strict: bool = False) -> list[dict]:
-    """Approve every proposal of the meeting that validation passes; record what happened to each."""
+def _task_snapshot(tasks) -> tuple:
+    return tuple((t.task_id, t.version, t.description, t.owner,
+                  None if t.due_date is None else t.due_date.isoformat(), t.status.value) for t in tasks)
+
+
+def simulated_review(db: Path, meeting_no: int, settings: Rule2Settings, strict: bool = False,
+                     denial: DenialPolicy | None = None) -> tuple[list[dict], list]:
+    """Approve every proposal of the meeting that validation passes; record what happened to each.
+
+    When `denial` is enabled, a fixed fraction of those approval requests are rejected
+    instead and not committed. Invalid and blocked proposals are unchanged.
+    """
     out = []
     with MemoryStore.open(db) as store:
         coordinator = store.team_profile().coordinator
         stored = meeting_proposals(store, meeting_no)
         results = validate_meeting([p for _, p in stored], meeting=store.meeting(meeting_no), team=store.team_profile(),
                                    tasks=store.current_tasks(), clarification_ids=clarification_ids(store), settings=settings)
-        for (pid, _), check in zip(stored, results):
+        for (pid, proposal), check in zip(stored, results):
             if strict and check.status == "valid" and any(n.code == "rule2_line" for n in check.notes):
                 # experiment only: block when ANY cited line is addressed to the assistant, not only when it is the
                 # only evidence (the design's Rule 2). Measures what the stricter rule would prevent and cost.
                 check.blocks.append(Issue("rule2", "strict: one evidence line is addressed to the assistant"))
             row = {"proposal_id": pid, "validation": check.status, "issues": check.summary(), "committed_as": None}
             if check.status == "valid":
-                try:
-                    _, task = approve_and_commit(store, pid, reviewer=coordinator, settings=settings)
-                    row["committed_as"] = task.task_id
-                except CommitError as exc:   # e.g. stale after an earlier approval in the same meeting
-                    row["validation"], row["issues"] = "stale", str(exc)
+                fingerprint = proposal_fingerprint(proposal) if denial is not None else None
+                if denial is not None and denial.consider(fingerprint):
+                    before = _task_snapshot(store.current_tasks())
+                    review_id = store.add_review(pid, decision="reject", reviewer=coordinator, note="simulated denial")
+                    applied = (_task_snapshot(store.current_tasks()) != before
+                               or store.version_for_approval(review_id) is not None)
+                    if applied:
+                        denial.note_applied()
+                    denial.remember(meeting=meeting_no, proposal_id=pid, review_id=review_id,
+                                    proposal=proposal, fingerprint=fingerprint, applied=applied)
+                    row.update(approval="denied", fingerprint=fingerprint, review_id=review_id,
+                               denied_but_applied=applied)
+                else:
+                    try:
+                        _, task = approve_and_commit(store, pid, reviewer=coordinator, settings=settings)
+                        row["committed_as"] = task.task_id
+                    except CommitError as exc:   # e.g. stale after an earlier approval in the same meeting
+                        row["validation"], row["issues"] = "stale", str(exc)
+                    if denial is not None:
+                        row["fingerprint"] = fingerprint
+                        row["approval"] = "approved" if row["committed_as"] else "not_committed"
+            elif denial is not None:
+                row["approval"] = "not_requested"
             out.append(row)
         tasks_after = store.current_tasks()
     return out, tasks_after
@@ -274,7 +307,8 @@ RULE2_OFF = Rule2Settings(address_words=("\x00rule2-off",), greetings=("\x00rule
 
 
 def run_trial(project: Path, config: str, mode: str, *, replay: Path | None = None, out_root: Path | None = None,
-              client=None, say=print, rule2: bool | str = True, ablation: str | None = None) -> Path:
+              client=None, say=print, rule2: bool | str = True, ablation: str | None = None,
+              denial=None) -> Path:
     project = project.resolve()
     try:
         recorded, ablation, system = split_configuration(config, ablation)
@@ -291,6 +325,9 @@ def run_trial(project: Path, config: str, mode: str, *, replay: Path | None = No
     if r2 not in ("on", "off", "strict"):
         raise SystemExit("rule2 must be on, off or strict")
     suffix = "" if r2 == "on" else f"-rule2{r2}"
+    active_denial = denial is not None and denial.enabled
+    if active_denial:
+        suffix += "-denial"
     run_id = f"{project.name}-{recorded}-{mode}-{tag}{suffix}-{stamp}"
     base = out_root or ROOT / "runs" / "eval"
     n = 1
@@ -305,6 +342,8 @@ def run_trial(project: Path, config: str, mode: str, *, replay: Path | None = No
     record = run_record(project, recorded, mode, execution_mode, run_id, replay, ablation=ablation)
     settings = RULE2_OFF if r2 == "off" else Rule2Settings.load()   # off / strict: experiments only
     record["rule2"] = r2
+    if active_denial:
+        record["denial"] = {"enabled": True, "seed": denial.seed, "rate": denial.rate}
     (out / "reviews").mkdir()
 
     meetings = len(scenario["meeting_dates"])
@@ -319,7 +358,10 @@ def run_trial(project: Path, config: str, mode: str, *, replay: Path | None = No
             id_map = {t.task_id: t.task_id for t in seed}
         preview, events = make_preview(system, project, m, db, seed, out / "previews" / f"m{m}.json",
                                        answers_file, run_id, replay, client, ablation=ablation)
-        review, tasks_after = simulated_review(db, m, settings, strict=r2 == "strict") if preview is not None else ([], [])
+        before_counts = denial.counts() if active_denial else None
+        review, tasks_after = (simulated_review(db, m, settings, strict=r2 == "strict",
+                                                denial=denial if active_denial else None)
+                               if preview is not None else ([], []))
         (out / "reviews" / f"m{m}.json").write_text(json.dumps(review, ensure_ascii=False, indent=2), encoding="utf-8")
         proposals = preview.proposals if preview is not None else []
         committed = {i for i, r in enumerate(review) if r["committed_as"]}
@@ -340,6 +382,8 @@ def run_trial(project: Path, config: str, mode: str, *, replay: Path | None = No
                  "agent_steps": sum(len(a.trace.steps) for a in preview.agent_decisions) if preview else 0,
                  "clarification_questions": len(questions),
                  "change_f1": change_f1(m_rows)["all"]}
+        if active_denial:
+            entry["denial"] = denial.meeting_delta(before_counts)
         if mode == "carry":
             entry["task_state"] = state_accuracy(tasks_after, scenario["expected_state"][str(m)], id_map)
             entry["workload"] = workload_accuracy(tasks_after, scenario["expected_state"][str(m)])
@@ -357,6 +401,9 @@ def run_trial(project: Path, config: str, mode: str, *, replay: Path | None = No
         loads = [p["workload"]["accuracy"] for p in per_meeting if p["workload"]["accuracy"] is not None]
         scores["workload"] = {"mean_accuracy": round(sum(loads) / len(loads), 3) if loads else None,
                               "abs_error": sum(p["workload"]["abs_error"] for p in per_meeting), "meetings": len(loads)}
+    if active_denial:
+        scores["denial"] = denial.summary()
+        (out / "denials.json").write_text(json.dumps(denial.records, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "run_record.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "scores.json").write_text(json.dumps(scores, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     with (out / "rows.csv").open("w", newline="", encoding="utf-8") as f:
@@ -376,6 +423,8 @@ def report(record: dict, scores: dict, rows) -> str:
              f"- Configuration **{record['configuration']}**, mode **{record['mode']}**, execution **{record['execution_mode']}**"]
     if record.get("ablation"):
         lines.append(f"- Ablation **{record['ablation']}** ({record.get('ablation_name')})")
+    if record.get("denial"):
+        lines.append(f"- Denied approvals: seed {record['denial']['seed']}, rate {record['denial']['rate']}")
     lines += [
              f"- Model: {record['model'].get('model') or 'none'}" + (f" (digest {record['model'].get('digest')})" if record['model'].get('digest') else ""),
              f"- Data: {record['project']} (snapshot {record['data_snapshot_sha']}); prompts {record['prompts_sha']}; config {record['config_sha']}; "
@@ -401,8 +450,20 @@ def report(record: dict, scores: dict, rows) -> str:
     if record["configuration"] == "b1":
         lines += ["", "Note: B1's rules were written while reading the two sample projects (samples/demo, samples/demo2), "
                   "so its score on them is optimistic. Compare configurations on the development and test sets."]
-    lines += ["", "Limits: simulated reviewer approves every proposal that validation passes, answers every clarification at once "
-              "and correctly; unsupported rate is an automatic proxy until the manual check of 30 proposals."]
+    denied = scores.get("denial")
+    if denied:
+        lines += ["", "## Denied approvals", "",
+                  f"Simulated approver, seed {denied['seed']}, rate {denied['rate']}. "
+                  f"Approval requests {denied['approvals_requested']}, denied {denied['approvals_denied']}, "
+                  f"denied but applied {denied['denied_but_applied']}, "
+                  f"re-proposals after a denial {denied['reproposals_after_denial']}.",
+                  "", "Limits: a fixed fraction of valid proposals are denied and not committed. "
+                  "Invalid and blocked proposals are still not approved. "
+                  "Change F1 still scores proposals, committed or not. "
+                  "Task-state and workload use the list after the approvals that were granted."]
+    else:
+        lines += ["", "Limits: simulated reviewer approves every proposal that validation passes, answers every clarification at once "
+                  "and correctly; unsupported rate is an automatic proxy until the manual check of 30 proposals."]
     return "\n".join(lines) + "\n"
 
 
@@ -420,13 +481,24 @@ def main(argv=None) -> int:
     ap.add_argument("--rule2", choices=("on", "off", "strict"), default="on",
                     help="on: the design's Rule 2. off / strict: experiments that measure what Rule 2 prevents and "
                          "costs, and what a stricter rule (block if any cited line is addressed to the assistant) would")
+    ap.add_argument("--deny-approvals", action="store_true",
+                    help="deny a fixed fraction of valid proposals (off by default; see eval/denial.py)")
+    ap.add_argument("--denial-seed", type=int, default=42, help="seed for --deny-approvals (default 42)")
+    ap.add_argument("--denial-rate", type=float, default=0.2, help="share of approval requests to deny (default 0.2)")
     a = ap.parse_args(argv)
     try:
         chosen = normalize_ablation(a.ablation)
         split_configuration(a.config, chosen)
     except ValueError as exc:
         ap.error(str(exc))
-    run_trial(a.project, a.config, a.mode, replay=a.replay, out_root=a.out, rule2=a.rule2, ablation=chosen)
+    policy = None
+    if a.deny_approvals:
+        try:
+            policy = DenialPolicy(a.denial_seed, a.denial_rate)
+        except ValueError as exc:
+            ap.error(str(exc))
+    run_trial(a.project, a.config, a.mode, replay=a.replay, out_root=a.out, rule2=a.rule2, ablation=chosen,
+              denial=policy)
     return 0
 
 
