@@ -105,7 +105,25 @@ Gözde measured dev set v1 on 16 December 2026, code `391e639` (PR #41), three r
 
 Ablations, reset-to-gold, same run: A1 0.777, A2 0.773, A3 0.786 (agent 0.781). These figures are that run. They are not a measurement of `main` after PR #47. This checkout does not contain the development set, so they were not remeasured here.
 
-That run asked 3 clarification questions in 35 meetings, and none of them were about the 8 gold changes whose owner the key leaves open. A3 therefore barely moved reset-to-gold F1. Those question counts are the same run, before PR #47. Asking precision, asking recall and resolution rate on the code after #47 are not measured (pending the final dev run).
+That run asked 3 clarification questions in 35 meetings, and none of them were about the 8 gold changes whose owner the key leaves open. A3 therefore barely moved reset-to-gold F1. Those question counts are the same run, before PR #47. The code after #47 was measured the same evening; see the next section.
+
+## 16 December: final development run after PR #47
+
+Code `e5ca1f2` (PR #47, the same agent code as `main`), dev set v1, one live run (three repeats of the earlier code gave identical rows), temperature 0, measured by Gözde. Pooled change F1:
+
+| Mode | Agent | B1 | B2 |
+|---|---|---|---|
+| carry-forward | 0.721 (was 0.672) | 0.607 | 0.676 |
+| reset-to-gold | 0.798 (was 0.781) | 0.701 | 0.710 |
+
+Ablations: reset-to-gold A1 0.777, A2 0.802, A3 0.792 (agent 0.798); carry-forward A3 0.675 (agent 0.721). Asking now reaches the open-owner changes. Agent, mean over the seven projects:
+
+| Mode | Asking precision | Asking recall | Resolution rate | Questions per meeting |
+|---|---|---|---|---|
+| carry-forward | 0.329 | 0.500 | 0.750 | 0.63 |
+| reset-to-gold | 0.456 | 0.643 | 0.600 | 0.46 |
+
+Task-state accuracy (carry-forward) 0.684 (was 0.691); workload accuracy 0.476 (was 0.419). No meeting failed; extraction fell back to the B1 rules in 9 of 35 meetings (carry-forward) and 7 (reset-to-gold). PR #47 stays. Most questions are still about changes that did not need one (precision below 0.5), often a task the model invented.
 
 ## Open-owner changes were never asked about on that run
 
