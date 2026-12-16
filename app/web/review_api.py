@@ -15,6 +15,8 @@ from app.web.errors import ApiError
 from app.web.session import LiveSession
 
 DECISIONS = {"approve", "reject", "defer"}
+# The CLI asks the coordinator to type "yes". Live Mode accepts only that exact value.
+CONFIRM_BLOCKED = "yes"
 
 
 def list_proposals(session: LiveSession, meeting_no: int | None = None) -> dict[str, Any]:
@@ -106,7 +108,13 @@ def list_proposals(session: LiveSession, meeting_no: int | None = None) -> dict[
     return {"meeting_no": meeting_no, "proposals": proposals}
 
 
-def decide(session: LiveSession, proposal_id: str, decision: str, note: str | None = None) -> dict[str, Any]:
+def decide(
+    session: LiveSession,
+    proposal_id: str,
+    decision: str,
+    note: str | None = None,
+    confirm_blocked: Any = None,
+) -> dict[str, Any]:
     if decision not in DECISIONS:
         raise ApiError(400, "bad_decision", "Decision must be approve, reject, or defer.")
     if session.is_running():
@@ -170,10 +178,23 @@ def decide(session: LiveSession, proposal_id: str, decision: str, note: str | No
                         decision="reject",
                     )
                 else:
+                    # Rule 1 / Rule 2 set check.status to "blocked" (the same result the CLI reads).
+                    # A blocked proposal is committed only after an explicit "yes", and nothing is written before that.
+                    if check.status == "blocked" and confirm_blocked != CONFIRM_BLOCKED:
+                        rules = ", ".join(_rule_codes(check)) or "an injection rule"
+                        raise ApiError(
+                            400,
+                            "blocked_needs_confirmation",
+                            "This proposal is blocked by "
+                            f"{rules}. Approving it requires confirm_blocked set to \"yes\" exactly. "
+                            f"{check.summary()}",
+                        )
                     session.clear_deferred(proposal_id)
+                    blocked_rules = _rule_codes(check) if check.status == "blocked" else []
+                    approval_note = _override_note(check, note) if blocked_rules else note
                     try:
                         review_id, task = approve_and_commit(
-                            store, proposal_id, reviewer=reviewer, note=note
+                            store, proposal_id, reviewer=reviewer, note=approval_note
                         )
                     except CommitError as exc:
                         raise ApiError(400, "commit", str(exc)) from exc
@@ -187,6 +208,8 @@ def decide(session: LiveSession, proposal_id: str, decision: str, note: str | No
                         validation_status=check.status,
                         review_id=review_id,
                         committed=committed,
+                        blocked_override=bool(blocked_rules),
+                        blocked_rules=blocked_rules,
                     )
         except ApiError:
             raise
@@ -200,6 +223,24 @@ def decide(session: LiveSession, proposal_id: str, decision: str, note: str | No
         "committed": committed,
         "tasks": session.tasks(),
     }
+
+
+def _rule_codes(check: Any) -> list[str]:
+    codes: list[str] = []
+    for issue in check.blocks:
+        if issue.code not in codes:
+            codes.append(issue.code)
+    return codes
+
+
+def _override_note(check: Any, note: str | None) -> str:
+    """Record the override on the existing review note. No new column."""
+    reasons = "; ".join(f"{issue.code}: {issue.message}" for issue in check.blocks) or check.summary()
+    sentence = f"Blocked proposal approved with explicit override ({reasons})."
+    extra = (note or "").strip()
+    if extra:
+        return f"{extra} {sentence}"
+    return sentence
 
 
 def _reviews(store: Any) -> dict[str, dict[str, Any]]:

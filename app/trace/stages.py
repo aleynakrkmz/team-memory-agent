@@ -225,22 +225,29 @@ def trace_review(
     validation_status: str,
     review_id: str | None,
     committed: str | None,
+    blocked_override: bool = False,
+    blocked_rules: list[str] | None = None,
 ) -> None:
     tracer = current_tracer()
     if tracer is None:
         return
-    tracer.emit(
-        "review",
-        "decision",
-        proposal_id=proposal_id,
-        decision=decision,
-        reviewer=reviewer,
-        task_id=task_id,
-        task_version=task_version,
-        validation_status=validation_status,
-        review_id=review_id,
-        committed=committed,
-    )
+    fields: dict[str, Any] = {
+        "proposal_id": proposal_id,
+        "decision": decision,
+        "reviewer": reviewer,
+        "task_id": task_id,
+        "task_version": task_version,
+        "validation_status": validation_status,
+        "review_id": review_id,
+        "committed": committed,
+    }
+    if blocked_override:
+        rules = list(blocked_rules or [])
+        listed = ", ".join(rules) if rules else "blocked"
+        fields["blocked_override"] = True
+        fields["blocked_rules"] = rules
+        fields["detail"] = f"Blocked proposal approved with explicit override ({listed})."
+    tracer.emit("review", "decision", **fields)
 
 
 def trace_commit(

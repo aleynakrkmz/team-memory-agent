@@ -256,6 +256,7 @@ def create_app(
             proposal_id,
             str(body.get("decision") or ""),
             None if note is None else str(note),
+            confirm_blocked=body.get("confirm_blocked"),
         )
 
     @app.get("/api/tasks")

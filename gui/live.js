@@ -287,16 +287,29 @@
     return `<div class="t-line" data-id="${esc(line.id)}"><b>${esc(line.id)}</b><select data-speaker ${locked}>${speakerOptions(line.speaker)}</select><input data-text value="${esc(line.text)}" ${locked}><button type="button" data-save ${locked}>Save</button></div>`;
   }
 
+  function blockedReason(validation) {
+    const blocks = validation.blocks || [];
+    if (blocks.length) {
+      return blocks.map((issue) => `${issue.code}: ${issue.message}`).join("; ");
+    }
+    return validation.summary || "An injection rule fired.";
+  }
+
   function proposalHtml(item) {
     const validation = item.validation || {};
     const decision = item.decision;
+    const blocked = validation.status === "blocked";
     const sealed = decision === "approve" || decision === "reject";
     const quotes = (item.evidence || []).map((quote) => `<div class="quote"><small>${esc(quote.utterance_id)} · ${esc(quote.speaker || "")}</small>${esc(quote.quote)}</div>`).join("");
     const buttons = sealed ? "" : `<div class="tools"><button type="button" data-decision="approve">Approve</button><button type="button" data-decision="reject">Reject</button><button type="button" data-decision="defer" class="${decision === "defer" ? "on" : ""}">Defer</button></div>`;
     const owner = item.owner ? ` · ${item.owner}` : "";
     const due = item.due_date ? ` · due ${item.due_date}` : "";
     const committed = item.committed ? ` · committed ${item.committed}` : "";
-    return `<article class="tile" data-proposal="${esc(item.proposal_id)}"><small>${esc(item.proposal_id)} · ${esc(item.action)}${esc(owner)}${esc(due)}</small><b>${esc(item.task_description)}</b><span class="badge ${esc(validation.status)}">${esc(validation.status || "pending")}</span> <span class="meta">${esc(validation.summary || "")}</span><div>${quotes}</div><p class="meta">${esc(decision || "Pending")}${esc(committed)}${item.note ? " · " + esc(item.note) : ""}</p>${buttons}</article>`;
+    const reason = blocked
+      ? `<p class="warn blocked-reason"><b>Blocked.</b> ${esc(blockedReason(validation))}. Type yes to approve it.</p>`
+      : `<span class="meta">${esc(validation.summary || "")}</span>`;
+    const flag = blocked ? ' data-blocked="1"' : "";
+    return `<article class="tile" data-proposal="${esc(item.proposal_id)}"${flag}><small>${esc(item.proposal_id)} · ${esc(item.action)}${esc(owner)}${esc(due)}</small><b>${esc(item.task_description)}</b><span class="badge ${esc(validation.status)}">${esc(validation.status || "pending")}</span> ${reason}<div>${quotes}</div><p class="meta">${esc(decision || "Pending")}${esc(committed)}${item.note ? " · " + esc(item.note) : ""}</p>${buttons}</article>`;
   }
 
   function taskHtml(task) {
@@ -394,18 +407,60 @@
     document.querySelectorAll("[data-decision]").forEach((button) => {
       button.onclick = async () => {
         const card = button.closest("[data-proposal]");
-        try {
-          await api("/api/proposals/" + encodeURIComponent(card.dataset.proposal) + "/decision", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ decision: button.dataset.decision }),
-          });
-          await refreshAll();
-        } catch (error) {
-          fail(error);
+        if (button.dataset.decision === "approve" && card.dataset.blocked === "1") {
+          openBlockedConfirm(card);
+          return;
         }
+        await postDecision(card.dataset.proposal, { decision: button.dataset.decision });
       };
     });
+  }
+
+  function openBlockedConfirm(card) {
+    const existing = card.querySelector("[data-blocked-confirm]");
+    if (existing) {
+      const input = existing.querySelector("[data-confirm-blocked]");
+      if (input) input.focus();
+      return;
+    }
+    const form = document.createElement("form");
+    form.className = "stack blocked-confirm";
+    form.setAttribute("data-blocked-confirm", "");
+    const fieldId = "confirm-" + card.dataset.proposal;
+    form.innerHTML = `<p class="warn blocked-confirm-error" data-confirm-error hidden></p><div class="tools"><label class="meta" for="${esc(fieldId)}">Type yes to approve this blocked proposal.</label><input id="${esc(fieldId)}" data-confirm-blocked autocomplete="off" spellcheck="false" placeholder="yes" aria-label="Type yes to approve this blocked proposal"><button type="submit" class="primary">Confirm approval</button></div>`;
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const typed = form.querySelector("[data-confirm-blocked]").value;
+      if (typed !== "yes") {
+        showConfirmError(form, "Type yes exactly to approve a blocked proposal.");
+        return;
+      }
+      await postDecision(card.dataset.proposal, { decision: "approve", confirm_blocked: "yes" }, form);
+    };
+    const tools = card.querySelector(".tools");
+    (tools || card).insertAdjacentElement("afterend", form);
+    form.querySelector("[data-confirm-blocked]").focus();
+  }
+
+  function showConfirmError(form, message) {
+    const node = form.querySelector("[data-confirm-error]");
+    if (!node) return;
+    node.hidden = false;
+    node.textContent = message;
+  }
+
+  async function postDecision(proposalId, body, form) {
+    try {
+      await api("/api/proposals/" + encodeURIComponent(proposalId) + "/decision", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      await refreshAll();
+    } catch (error) {
+      fail(error);
+      if (form) showConfirmError(form, error && error.message ? error.message : String(error || ""));
+    }
   }
 
   function renderTrackLabels() {
