@@ -38,6 +38,10 @@ uv run python eval/denial.py samples/demo --config b1 --mode carry
 uv run python eval/harness.py samples/demo --config b1 --mode carry --deny-approvals --denial-seed 42 --denial-rate 0.2
 ```
 
+BM25 is the matcher those commands use. An opt-in `nomic-embed-text` matcher can be compared with it on the
+development set; with the switch absent the commands above are unchanged. How to run the comparison, and why BM25
+stays the default, is in [matcher_bm25_vs_nomic.md](matcher_bm25_vs_nomic.md).
+
 ## Held-out evaluation
 
 One command runs the contract matrix (agent, B1, B2, A1, A2, A3, in the modes the contract names) and writes the comparison tables, including per-project mean and range, workload accuracy, and the clarification columns. The audio condition transcribes per-speaker tracks first. How to run it, including on Colab: [docs/heldout_runbook.md](heldout_runbook.md).

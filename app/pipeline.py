@@ -39,6 +39,11 @@ It applies only to ``--system agent``. With no ablation the full agent runs.
     uv run python -m app.pipeline samples/demo --meeting 3 --ablation no_search --tasks tasks.json
     uv run python -m app.pipeline samples/demo --meeting 3 --ablation no_clarification --tasks tasks.json
 
+``--matcher nomic`` (or ``TMA_MATCHER=nomic``) ranks open tasks with
+``nomic-embed-text`` instead of BM25. The default, with neither set, is BM25.
+If Ollama or that model is missing, the process stops and does not fall back
+to BM25. See ``docs/matcher_bm25_vs_nomic.md``.
+
 Stage lines go to stderr (`extract...`, `agent case 1/2 step 1...`).
 Stdout stays the preview JSON.
 
@@ -67,6 +72,8 @@ from app.baseline import B2Error, run_b2
 from app.extract import ExtractionError, LLMClient, extract_candidates, ollama_client_from_env
 from app.extract.client import usage_summary
 from app.match import match_candidates
+from app.match.nomic import EXIT_UNAVAILABLE, NomicMatcherError
+from app.match.select import NOMIC, selected_matcher, use_matcher, validate_requested_matcher
 from app.route import promote_unassigned_creates, route_candidates
 from app.schemas import (
     AgentDecision,
@@ -226,7 +233,7 @@ def run_meeting(
         _progress("extract...")
         meeting_usage_start = usage_len(client)
         candidates = extract_candidates(meeting, client, tasks=tasks)
-    _progress("match...")
+    _progress("match (nomic-embed-text)..." if selected_matcher() == NOMIC else "match...")
     matches = match_candidates(candidates, tasks, meeting.meeting_date)
     trace_matches(matches)
     _progress("route...")
@@ -358,7 +365,26 @@ def main(argv: list[str] | None = None, *, client: LLMClient | None = None) -> i
         default=None,
         help="Append a live JSONL trace. With --db, the default is a file next to the database.",
     )
+    parser.add_argument(
+        "--matcher",
+        choices=("bm25", "nomic"),
+        default=None,
+        help="Task matcher. Omit for BM25, unless TMA_MATCHER is set. "
+        "nomic calls Ollama nomic-embed-text and stops if that model is unavailable "
+        "(no BM25 fallback). Not read from config/.",
+    )
     args = parser.parse_args(argv)
+    try:
+        validate_requested_matcher(args.matcher)
+    except ValueError as exc:
+        parser.error(str(exc))
+    with use_matcher(args.matcher):
+        return _main_parsed(parser, args, client)
+
+
+def _main_parsed(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, client: LLMClient | None
+) -> int:
     _prepare_ablation(parser, args)
     if args.db is not None:
         return _main_with_store(args, client)
@@ -391,6 +417,8 @@ def main(argv: list[str] | None = None, *, client: LLMClient | None = None) -> i
             except Exception as exc:
                 _end_trace(tracer, stop_reason=_failure_stop(exc), detail=str(exc))
                 raise
+    except NomicMatcherError as exc:
+        return _fail_matcher(exc)
     except (ExtractionError, B2Error) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -437,6 +465,10 @@ def _main_with_store(args: argparse.Namespace, client: LLMClient | None) -> int:
                         meeting, tasks, team, client, reader=reader, system=args.system,
                         history=history, run_info=run_info, ablation=args.ablation,
                     )
+            except NomicMatcherError as exc:
+                _end_trace(tracer, stop_reason="error", detail=str(exc))
+                print(f"error: {exc}", file=sys.stderr)
+                return EXIT_UNAVAILABLE
             except (ExtractionError, B2Error) as exc:
                 stop = _failure_stop(exc)
                 _end_trace(tracer, stop_reason=stop, detail=str(exc))
@@ -472,6 +504,11 @@ def _main_with_store(args: argparse.Namespace, client: LLMClient | None) -> int:
                 f"run record {run_id}"
             )
     return _emit(preview, args.out)
+
+
+def _fail_matcher(exc: NomicMatcherError) -> int:
+    print(f"error: {exc}", file=sys.stderr)
+    return EXIT_UNAVAILABLE
 
 
 def _emit(preview: MeetingPreview, out: Path | None) -> int:

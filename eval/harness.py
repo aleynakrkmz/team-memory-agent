@@ -9,6 +9,9 @@
     uv run python eval/harness.py samples/demo --config agent_a2 --mode reset
     uv run python eval/harness.py samples/demo --config agent --mode reset --ablation no_clarification
 
+``--matcher nomic`` (or ``TMA_MATCHER=nomic``) uses nomic-embed-text instead of BM25.
+With the switch absent the trial is the BM25 trial. See docs/matcher_bm25_vs_nomic.md.
+
     # Denied-approval test (off unless this flag is set; default seed 42, rate 0.2)
     uv run python eval/harness.py samples/demo --config b1 --mode carry --deny-approvals
 
@@ -58,6 +61,8 @@ if str(ROOT) not in sys.path:
 from app.agent.ablation import ablation_label, normalize_ablation, split_configuration  # noqa: E402
 from app.commit.commit import CommitError, approve_and_commit  # noqa: E402
 from app.match.match import tokenize  # noqa: E402
+from app.match.nomic import EXIT_UNAVAILABLE, NomicMatcherError  # noqa: E402
+from app.match.select import NOMIC, selected_matcher, use_matcher, validate_requested_matcher  # noqa: E402
 from app.review.queue import clarification_ids, meeting_proposals  # noqa: E402
 from app.schemas import MeetingPreview, TaskRecord  # noqa: E402
 from app.store.session import open_or_create, prepare_meeting, record_preview  # noqa: E402
@@ -165,6 +170,13 @@ def run_record(project: Path, config: str, mode: str, execution_mode: str, run_i
     }
 
 
+def _note_nomic(record: dict) -> dict:
+    """Name the embedding model only when it was selected, so a BM25 record stays the same."""
+    if selected_matcher() == NOMIC:
+        record["matcher"] = "nomic-embed-text"
+    return record
+
+
 # ---------- one meeting ----------
 def make_preview(config: str, project: Path, meeting_no: int, db: Path, seed: list[TaskRecord] | None,
                  out: Path, answers_file: Path, run_id: str, replay: Path | None, client=None,
@@ -185,6 +197,8 @@ def make_preview(config: str, project: Path, meeting_no: int, db: Path, seed: li
             argv += ["--system", "b2"]      # B2 (app/baseline/b2.py): one prompt over the whole history
         if ablation:
             argv += ["--ablation", ablation]
+        if selected_matcher() == NOMIC:
+            argv += ["--matcher", "nomic"]
         if seed is not None:
             seed_file = out.with_suffix(".seed.json")
             seed_file.write_text(json.dumps([t.model_dump(mode="json") for t in seed]), encoding="utf-8")
@@ -193,6 +207,8 @@ def make_preview(config: str, project: Path, meeting_no: int, db: Path, seed: li
         with redirect_stdout(io.StringIO()), redirect_stderr(log):
             code = pipeline_main(argv, client=client)
         events["log"] = log.getvalue()[-2000:]
+        if code == EXIT_UNAVAILABLE:
+            raise NomicMatcherError(log.getvalue().strip() or "nomic matcher unavailable")
         if code == 0:
             with MemoryStore.open(db) as store:
                 rec = (store.run_records() or [{}])[-1]
@@ -339,7 +355,7 @@ def run_trial(project: Path, config: str, mode: str, *, replay: Path | None = No
     scenario, evidence = load_key(project)
     answers_file = out / "simulated_answers.json"
     answers_file.write_text(json.dumps(simulated_answers(scenario), ensure_ascii=False, indent=2), encoding="utf-8")
-    record = run_record(project, recorded, mode, execution_mode, run_id, replay, ablation=ablation)
+    record = _note_nomic(run_record(project, recorded, mode, execution_mode, run_id, replay, ablation=ablation))
     settings = RULE2_OFF if r2 == "off" else Rule2Settings.load()   # off / strict: experiments only
     record["rule2"] = r2
     if active_denial:
@@ -394,6 +410,8 @@ def run_trial(project: Path, config: str, mode: str, *, replay: Path | None = No
               "execution_mode": execution_mode,
               "change_f1": change_f1(rows), "meetings": per_meeting,
               "clarification": clarification_scores(questions_by_meeting, scenario, rows)}
+    if selected_matcher() == NOMIC:
+        scores["matcher"] = "nomic-embed-text"
     if mode == "carry":
         states = [p["task_state"] for p in per_meeting]
         scores["task_state"] = {"mean_accuracy": round(sum(s["accuracy"] or 0 for s in states) / len(states), 3),
@@ -423,6 +441,8 @@ def report(record: dict, scores: dict, rows) -> str:
              f"- Configuration **{record['configuration']}**, mode **{record['mode']}**, execution **{record['execution_mode']}**"]
     if record.get("ablation"):
         lines.append(f"- Ablation **{record['ablation']}** ({record.get('ablation_name')})")
+    if record.get("matcher"):
+        lines.append(f"- Matcher: {record['matcher']}")
     if record.get("denial"):
         lines.append(f"- Denied approvals: seed {record['denial']['seed']}, rate {record['denial']['rate']}")
     lines += [
@@ -481,11 +501,19 @@ def main(argv=None) -> int:
     ap.add_argument("--rule2", choices=("on", "off", "strict"), default="on",
                     help="on: the design's Rule 2. off / strict: experiments that measure what Rule 2 prevents and "
                          "costs, and what a stricter rule (block if any cited line is addressed to the assistant) would")
+    ap.add_argument("--matcher", choices=("bm25", "nomic"), default=None,
+                    help="Task matcher. Omit for BM25, unless TMA_MATCHER is set. "
+                         "nomic calls Ollama nomic-embed-text and stops if that model is unavailable "
+                         "(no BM25 fallback). Not read from config/. See docs/matcher_bm25_vs_nomic.md.")
     ap.add_argument("--deny-approvals", action="store_true",
                     help="deny a fixed fraction of valid proposals (off by default; see eval/denial.py)")
     ap.add_argument("--denial-seed", type=int, default=42, help="seed for --deny-approvals (default 42)")
     ap.add_argument("--denial-rate", type=float, default=0.2, help="share of approval requests to deny (default 0.2)")
     a = ap.parse_args(argv)
+    try:
+        validate_requested_matcher(a.matcher)
+    except ValueError as exc:
+        ap.error(str(exc))
     try:
         chosen = normalize_ablation(a.ablation)
         split_configuration(a.config, chosen)
@@ -497,8 +525,16 @@ def main(argv=None) -> int:
             policy = DenialPolicy(a.denial_seed, a.denial_rate)
         except ValueError as exc:
             ap.error(str(exc))
-    run_trial(a.project, a.config, a.mode, replay=a.replay, out_root=a.out, rule2=a.rule2, ablation=chosen,
-              denial=policy)
+    try:
+        with use_matcher(a.matcher):
+            run_trial(a.project, a.config, a.mode, replay=a.replay, out_root=a.out, rule2=a.rule2, ablation=chosen,
+                      denial=policy)
+    except NomicMatcherError as exc:
+        message = str(exc)
+        if not message.startswith("error:"):
+            message = f"error: {message}"
+        print(message, file=sys.stderr)
+        return 1
     return 0
 
 

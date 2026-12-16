@@ -240,14 +240,36 @@ def main(argv=None) -> int:
                          "no speech is synthesized")
     ap.add_argument("--model", default=A.WHISPER_MODEL, help="faster-whisper model")
     ap.add_argument("--device", default="auto", help="auto, cpu or cuda")
+    ap.add_argument("--matcher", choices=("bm25", "nomic"), default=None,
+                    help="Task matcher passed through to the harness. Omit for BM25, unless TMA_MATCHER is set. "
+                         "nomic stops if Ollama nomic-embed-text is unavailable (no BM25 fallback).")
     a = ap.parse_args(argv)
     systems = tuple(s.strip() for s in a.systems.split(",") if s.strip())
     if not systems or any(s not in SYSTEMS for s in systems):
         ap.error(f"--systems must be taken from {', '.join(SYSTEMS)}")
+    try:
+        from app.match.select import use_matcher, validate_requested_matcher
+        validate_requested_matcher(a.matcher)
+    except ValueError as exc:
+        ap.error(str(exc))
+    from app.match.nomic import NomicMatcherError
+
+    with use_matcher(a.matcher):
+        try:
+            return _run(a, systems)
+        except NomicMatcherError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+
+
+def _run(a, systems: tuple[str, ...]) -> int:
     a.out.mkdir(parents=True, exist_ok=True)
     env_file = a.out / "environment.json"
     env = environment(a.model, a.device)
     env["audio_from"] = str(a.audio_from) if a.audio_from else None
+    from app.match.select import NOMIC, selected_matcher
+    if selected_matcher() == NOMIC:
+        env["matcher"] = "nomic-embed-text"
     history = json.loads(env_file.read_text(encoding="utf-8")) if env_file.is_file() else []
     env_file.write_text(json.dumps(history + [env], indent=2) + "\n", encoding="utf-8")   # one entry per start
     synth, transcribe = None, None
