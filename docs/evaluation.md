@@ -60,7 +60,7 @@ uv run python eval/harness.py samples/demo --config b1 --mode reset --matcher no
 ```
 
 How to run BM25 against nomic on the development set, and why BM25 stays the default, is in
-[matcher_bm25_vs_nomic.md](matcher_bm25_vs_nomic.md). The comparison is implemented and not yet measured.
+[matcher_bm25_vs_nomic.md](matcher_bm25_vs_nomic.md). Measured for B1 on 16 December: BM25 0.701 and nomic 0.704 in reset-to-gold, 0.607 and 0.588 in carry-forward. BM25 stays the default.
 
 ## Held-out evaluation
 

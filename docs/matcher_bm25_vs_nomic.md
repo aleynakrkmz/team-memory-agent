@@ -54,11 +54,13 @@ Keep BM25 for the held-out run. After that, on the development set only: either 
 
 ## Measured result
 
-Not measured. Gözde's development-set run (the commands above) fills this in. Until then the cell stays "not measured".
+Measured on 16 December 2026 for B1, code `046ee25`, dev set v1, one run each (B1 is deterministic). Nomic is no better than BM25: about the same in reset-to-gold and 0.019 lower in carry-forward. BM25 stays the default. The agent with nomic was not run.
 
 | Run | Precision | Recall | F1 | Where |
 |---|---|---|---|---|
-| BM25, dev set v1, B1, reset, one repeat | not measured | not measured | not measured | — |
-| nomic-embed-text, dev set v1, B1, reset, one repeat | not measured | not measured | not measured | — |
-| BM25, dev set v1, agent, reset, one repeat | not measured | not measured | not measured | — |
-| nomic-embed-text, dev set v1, agent, reset, one repeat | not measured | not measured | not measured | — |
+| BM25, dev set v1, B1, reset, one repeat | 0.752 | 0.657 | 0.701 | dev run, 16 December |
+| nomic-embed-text, dev set v1, B1, reset, one repeat | 0.748 | 0.664 | 0.704 | dev run, 16 December |
+| BM25, dev set v1, B1, carry-forward, one repeat | 0.664 | 0.560 | 0.607 | dev run, 16 December |
+| nomic-embed-text, dev set v1, B1, carry-forward, one repeat | 0.649 | 0.537 | 0.588 | dev run, 16 December |
+| BM25, dev set v1, agent, reset, one repeat | 0.868 | 0.739 | 0.798 | final dev run, 16 December (`docs/extract_tuning.md`) |
+| nomic-embed-text, dev set v1, agent, reset, one repeat | not measured (not run) | not measured | not measured | — |
