@@ -216,8 +216,9 @@ uv run python eval/unsupported_check.py runs/eval/*-agent-carry-* --out unsuppor
 ```
 
 The held-out run (every system and mode the contract names, then the comparison tables) is one command:
-`uv run python eval/run_heldout.py <project> ... --out runs/heldout`. Text and audio, and a Colab block:
-[docs/heldout_runbook.md](docs/heldout_runbook.md).
+`uv run python eval/run_heldout.py <project> ... --out runs/heldout`, with a Colab block in
+[docs/heldout_runbook.md](docs/heldout_runbook.md). The audio condition is its own command,
+`uv run python eval/audio_run.py <project> ... --out runs/audio` ([docs/audio_condition.md](docs/audio_condition.md)).
 
 See [docs/evaluation.md](docs/evaluation.md).
 
