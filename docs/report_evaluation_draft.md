@@ -119,7 +119,7 @@ The held-out set is run once, from a frozen version of the code, with every plan
 
 **Other measures to report from the notebook:** precision and recall; near misses by field; task-state accuracy; unsupported proxy and hand check; calls, tokens and seconds per meeting and meetings over budget; failed, fallback and stopped meetings; F1 without fallback meetings.
 
-**Development set, final run (16 December):** \[same tables\]. The first-pass development results (before the last agent changes and B2 tuning) are in `docs/evaluation.md`; the report gives both and says what changed between them.
+**Development set, 16 December (code `391e639`, PR #41):** pooled change F1 carry-forward agent 0.672, B1 0.607, B2 0.676; reset-to-gold agent 0.781, B1 0.701, B2 0.710; reset-to-gold ablations A1 0.777, A2 0.773, A3 0.786 (`docs/extract_tuning.md`). That run is not current `main`: PR #47 changed asking afterwards, and change F1, workload and asking measures after #47 are not measured (pending the final dev run). The first-pass development results are in `docs/evaluation.md`; the report gives both and says what changed between them.
 
 **Charts:** change F1 by system and group (bar = mean, line = range over repeats); F1 per project; ablations.
 
@@ -132,4 +132,4 @@ The test is small, so differences of a few F1 points between systems should be r
 - **Hand edits to the held-out key.** 5 lines of the synthetic meetings were written by a person, not the generator (3 of 36 items); every edit is recorded in the set's manifest.
 - **Simulated reviewer and coordinator.** Approvals and answers to clarification questions come from code that knows the key, not from people; an approval is not a correctness check.
 - **One model.** All model-based systems use `qwen3:8b`; results may differ with other models.
-- **Not measured.** \[Update before the report: workload accuracy; asking precision, asking recall and resolution rate for clarification; the denied-approval test; BM25 vs. embeddings. Each is either run on the development set before the freeze or listed here as not measured, with the reason.\]
+- **Not measured on the development set after PR #47.** Workload accuracy and the clarification measures (asking precision, asking recall, resolution rate) are implemented (`eval/scorer.py`, PR #44; asking behaviour PR #47) and not yet measured on that code. The denied-approval test (`eval/denial.py`, `--deny-approvals`, off by default) and BM25 versus `nomic-embed-text` (`--matcher nomic` / `TMA_MATCHER=nomic`, BM25 default, `docs/matcher_bm25_vs_nomic.md`) are implemented and not yet measured. Gözde runs them in the final dev run. Until then the report says "not measured", never zero.

@@ -88,5 +88,4 @@ tasks labelled as assign. Dropped changes barely moved (42 → 41) while false p
 
 On 12 December 2026 the v2 field rules above, not the reverted v3 rule, were copied into `prompts/extract.md`
 and adapted to the candidate schema (no `task_id`, no `unclear` list). `prompts/b2.md` is unchanged. What moved,
-what did not, and why is in `docs/extract_tuning.md`. The extractor prompt is ready for a dev set v1 run before
-the 17 December freeze. That run is not part of the B2 numbers on this page.
+what did not, and why is in `docs/extract_tuning.md`. Gözde later measured the extractor on dev set v1 (16 December, code `391e639`, PR #41). Those pooled F1 figures are in that page: carry-forward agent 0.672, B1 0.607, B2 0.676; reset-to-gold agent 0.781, B1 0.701, B2 0.710; ablations A1 0.777, A2 0.773, A3 0.786. They are not the B2 tuning numbers on this page, and they are not a measurement of `main` after PR #47.
