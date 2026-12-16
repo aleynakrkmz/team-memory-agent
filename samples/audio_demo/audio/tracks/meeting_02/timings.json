@@ -1,0 +1,60 @@
+{
+  "meeting": 2,
+  "sample_rate": 24000,
+  "voices": {
+    "Emre": "af_heart",
+    "Deniz": "am_michael",
+    "Selin": "bf_emma"
+  },
+  "lines": [
+    {
+      "line_id": "L1",
+      "speaker": "Selin",
+      "text": "Quick updates please.",
+      "start": 0.0,
+      "end": 2.125
+    },
+    {
+      "line_id": "L2",
+      "speaker": "Emre",
+      "text": "The search service is finished, I merged it yesterday.",
+      "start": 2.475,
+      "end": 6.025
+    },
+    {
+      "line_id": "L3",
+      "speaker": "Deniz",
+      "text": "The settings screen needs more time, can I have until the 11th?",
+      "start": 6.375,
+      "end": 11.075
+    },
+    {
+      "line_id": "L4",
+      "speaker": "Selin",
+      "text": "Fine, the 11th for the settings screen.",
+      "start": 11.425,
+      "end": 14.325
+    },
+    {
+      "line_id": "L5",
+      "speaker": "Selin",
+      "text": "We also need release notes. Emre, can you write them by the 12th?",
+      "start": 14.675,
+      "end": 19.225
+    },
+    {
+      "line_id": "L6",
+      "speaker": "Emre",
+      "text": "Yes, release notes by the 12th.",
+      "start": 19.575,
+      "end": 22.225
+    },
+    {
+      "line_id": "L7",
+      "speaker": "Selin",
+      "text": "Thanks everyone.",
+      "start": 22.575,
+      "end": 24.4
+    }
+  ]
+}
