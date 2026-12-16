@@ -104,6 +104,27 @@ uv run python -m datagen.audio stt <audio_dir> --project <project> --out <audio_
   On `samples/audio_demo`: WER 0.010 (1 substitution in 99 words: "Fine" heard as "Find"); raw WER 0.051
   (also "Okay"/"OK", "7th"/"seventh", "12th"/"twelfth", "11th"/"eleventh").
 
+## All steps in one command
+
+```bash
+uv run python eval/audio_run.py datagen/out/test/test01 datagen/out/test/test02 --out runs/audio --device cuda
+```
+
+`eval/audio_run.py` runs, for every project: text to speech, speech to text (with WER), then carry-forward runs in
+both conditions (the written transcripts and the transcripts from audio): agent and B2 `--repeats` times (3 by
+default), B1 once. It writes `summary.md` and `summary.json` (change F1 per condition and system, mean and range
+over the repeats; F1 per project; WER and events without evidence per project) and `environment.json` (code commit,
+package and model versions). Run it again after a stop: finished steps are skipped and nothing is overwritten.
+`--skip-written` runs the audio condition only. Tests without the models: `tests/test_audio_run.py`.
+`--audio-from <dir>` uses tracks made earlier instead of making new ones (for the sample project:
+`--audio-from samples/audio_demo/audio/tracks`); they are checked to be the audio of the same transcript.
+The audio is made once per project and every repeat of every system uses the same transcripts from audio:
+Kokoro's output is not bit-identical from one run to the next (seen on `samples/audio_demo`, 16 December 2026:
+a second synthesis was heard as "setting screen" where the first was heard as "settings screen").
+
+On Colab: `notebooks/colab_audio_condition.ipynb` (GPU runtime; set `REF` to the freeze tag; upload the held-out
+synthetic set as a zip, checked against its manifest; outputs kept on Google Drive so a disconnect loses nothing).
+
 ## Plan (design §6.6)
 
 Full agent, carry-forward, three repeats, on the held-out synthetic projects; the word error rate and the number
