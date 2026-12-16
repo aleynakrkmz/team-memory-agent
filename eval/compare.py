@@ -13,6 +13,9 @@ Pooled micro F1 stays the second view. Beside it, each table reports the mean an
 F1: the project is the unit of analysis (contract field 4). Workload accuracy (carry-forward) and the clarification
 measures (questions asked, asking precision, asking recall, resolution rate) come from `scores.json`. A measure
 that was not stored is "not measured", never zero. A reset-to-gold run has no workload score; that cell stays empty.
+A denied-approval run adds four counts (approvals requested, approvals denied, denied but applied, re-proposals
+after denial). A run made without that switch leaves the cells blank. The repeat table and the first-pass table
+do not gain these columns.
 """
 
 from __future__ import annotations
@@ -168,6 +171,20 @@ def _added_metrics(rs: list[dict], mode: str) -> dict:
 _ABLATON_FROM_CONFIG = {"agent_a1": "a1", "agent_a2": "a2", "agent_a3": "a3"}
 
 
+def _denial_columns(scores: dict) -> dict:
+    """Counts from a denied-approval run. Blank when that run did not turn the switch on."""
+    denial = scores.get("denial")
+    if not denial:
+        return {"approvals requested": "", "approvals denied": "", "denied but applied": "",
+                "reproposals after denial": ""}
+    return {
+        "approvals requested": denial.get("approvals_requested", ""),
+        "approvals denied": denial.get("approvals_denied", ""),
+        "denied but applied": denial.get("denied_but_applied", ""),
+        "reproposals after denial": denial.get("reproposals_after_denial", ""),
+    }
+
+
 def _ablation(record: dict) -> str:
     """Canonical ablation id, or "" when the run is the full agent, B1, or B2."""
     raw = record.get("ablation")
@@ -203,6 +220,7 @@ def rows(folders: list[Path]) -> list[dict]:
             "task state": (scores.get("task_state") or {}).get("mean_accuracy", ""),
             "stop reasons": ", ".join(sorted({m["stop_reason"] for m in scores["meetings"]})),
             **_meeting_counts(scores),
+            **_denial_columns(scores),
             "run": f.name,
             **_workload_cells(scores),
             **_clarification_cells(scores),
