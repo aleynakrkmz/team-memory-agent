@@ -77,6 +77,17 @@ def skips_agent_loop(ablation: str | None) -> bool:
     return normalize_ablation(ablation) == "a1"
 
 
+def clarification_enabled(ablation: str | None) -> bool:
+    """True when the loop runs and `ask_clarification` is offered.
+
+    A1 never enters the loop. A3 removes clarification. The full agent and A2
+    can ask.
+    """
+    if skips_agent_loop(ablation):
+        return False
+    return "ask_clarification" not in disabled_tools(ablation)
+
+
 def disabled_tools(ablation: str | None) -> frozenset[str]:
     """Tool names the loop must not offer or run. Empty for the full agent and for A1."""
     canonical = normalize_ablation(ablation)

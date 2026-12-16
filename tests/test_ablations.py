@@ -21,7 +21,7 @@ from tests.fakes import FakeLLM
 from tests.test_agent import _api_case, _propose_api, _run, _tool
 from tests.test_eval import _meeting_two_payload
 from tests.test_extract import _meeting_one_payload
-from tests.test_pipeline import _meeting_three_payload
+from tests.test_pipeline import _meeting_three_payload, unassigned_create_replies
 
 DEMO = ROOT / "samples" / "demo"
 
@@ -106,13 +106,14 @@ def test_default_pipeline_trace_does_not_name_an_ablation(tmp_path, capsys):
             [
                 _meeting_three_payload(),
                 json.dumps({"tool": "escalate", "reason": "default path"}),
+                *unassigned_create_replies(),
             ]
         ),
     )
     preview, captured = _preview(capsys)
     assert code == 0
     assert preview["agent_decisions"][0]["outcome"] == "escalate"
-    assert "agent case 1/1 step 1" in captured.err
+    assert "agent case 1/2 step 1" in captured.err
     start = next(event for event in read_events(trace) if event["stage"] == "run" and event["event"] == "start")
     assert start["system"] == "agent"
     assert "ablation" not in start
@@ -272,6 +273,7 @@ def test_a2_pipeline_exposes_no_search_tool(tmp_path, capsys):
             _meeting_three_payload(),
             _tool("search_meetings", query="payment API endpoint"),
             _tool("abstain", reason="search is off"),
+            *unassigned_create_replies(),
         ]
     )
     code = main(_meeting_three_argv(tmp_path, "--ablation", "no_search"), client=client)
@@ -331,6 +333,8 @@ def test_a3_harness_records_the_label_and_compare_keeps_it_apart(tmp_path):
     assert record["ablation"] == "a3"
     assert record["ablation_name"] == "no_clarification"
     preview = json.loads((out / "previews" / "m3.json").read_text(encoding="utf-8"))
+    # Clarification is off, so a create with no owner stays on the clear path.
+    assert [item["route"] for item in preview["decisions"]] == ["clear", "hard", "clear", "clear"]
     first = preview["agent_decisions"][0]["trace"]["steps"][0]
     assert first["tool"] == "ask_clarification"
     assert "disabled" in first["observation"]

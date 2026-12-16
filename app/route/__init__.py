@@ -12,6 +12,7 @@ from app.route.route import (
     TASK_AMBIGUOUS,
     TASK_UNCLEAR,
     load_thresholds,
+    promote_unassigned_creates,
     route_candidates,
 )
 
@@ -27,5 +28,6 @@ __all__ = [
     "TASK_AMBIGUOUS",
     "TASK_UNCLEAR",
     "load_thresholds",
+    "promote_unassigned_creates",
     "route_candidates",
 ]

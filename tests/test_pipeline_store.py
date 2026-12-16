@@ -17,7 +17,7 @@ from app.store import MemoryStore, SqliteMemory
 from tests.demo_support import ROOT, load_demo, open_tasks_before
 from tests.fakes import FakeLLM
 from tests.test_extract import _meeting_one_payload
-from tests.test_pipeline import _meeting_three_payload
+from tests.test_pipeline import _meeting_three_payload, unassigned_create_replies
 
 DEMO = str(ROOT / "samples" / "demo")
 
@@ -68,7 +68,7 @@ def test_db_run_stores_the_meeting_cases_proposals_and_run_record(tmp_path, caps
 
 def test_db_seeds_tasks_then_reads_them_and_stores_earlier_meetings(tmp_path, capsys):
     db = tmp_path / "memory.sqlite"
-    client = FakeLLM([_meeting_three_payload(), *_agent_reply_assign_t4()])
+    client = FakeLLM([_meeting_three_payload(), *_agent_reply_assign_t4(), *unassigned_create_replies()])
     code = main(
         [DEMO, "--meeting", "3", "--db", str(db), "--tasks", str(_tasks_file(tmp_path, 3)), "--run-id", "r3"],
         client=client,
@@ -76,7 +76,7 @@ def test_db_seeds_tasks_then_reads_them_and_stores_earlier_meetings(tmp_path, ca
     captured = capsys.readouterr()
     assert code == 0
     preview = json.loads(captured.out)
-    assert [d["route"] for d in preview["decisions"]] == ["clear", "hard", "clear", "clear"]
+    assert [d["route"] for d in preview["decisions"]] == ["clear", "hard", "hard", "clear"]
     assert preview["agent_decisions"][0]["outcome"] == "propose_update"
     with MemoryStore.open(db, read_only=True) as store:
         assert store.meeting_numbers() == [1, 2, 3]
@@ -94,7 +94,7 @@ def test_db_second_run_reads_the_stored_task_list(tmp_path, capsys):
         store.seed_tasks(open_tasks_before(3))
     code = main(
         [DEMO, "--meeting", "3", "--db", str(db)],
-        client=FakeLLM([_meeting_three_payload(), *_agent_reply_assign_t4()]),
+        client=FakeLLM([_meeting_three_payload(), *_agent_reply_assign_t4(), *unassigned_create_replies()]),
     )
     captured = capsys.readouterr()
     assert code == 0

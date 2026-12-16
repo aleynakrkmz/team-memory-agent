@@ -17,7 +17,8 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.agent.memory import NO_ANSWER, MemoryReader
-from app.route import POSSIBLE_DUPLICATE, TASK_AMBIGUOUS, TASK_UNCLEAR
+from app.match.match import tokenize
+from app.route import MISSING_OWNER, POSSIBLE_DUPLICATE, TASK_AMBIGUOUS, TASK_UNCLEAR
 from app.schemas import (
     ActionType,
     AgentOutcome,
@@ -259,11 +260,20 @@ def run_tool(
         return ToolOutcome(observation=ctx.reader.get_team_profile().model_dump_json())
     if name == "ask_clarification":
         assert isinstance(parsed, ClarifyCall)
+        if (
+            ctx.candidate.action == ActionType.create
+            and MISSING_OWNER in ctx.reasons
+            and not _question_names_task(parsed.question, ctx.candidate.description)
+        ):
+            raise ToolError(
+                "The question must name the task so the coordinator knows which change you mean. "
+                f"Include the title {ctx.candidate.description!r} and ask who will do it."
+            )
         answer = ctx.reader.simulated_answer(parsed.question, meeting_no=ctx.meeting.meeting_no)
         return ToolOutcome(observation=_dump({"answer": answer}))
     if name == "propose_update":
         assert isinstance(parsed, ProposeCall)
-        return _propose(parsed, ctx, prior_steps)
+        return _propose(parsed, ctx, prior_steps, disabled=frozenset(disabled or ()))
     if name in ("abstain", "escalate"):
         assert isinstance(parsed, ReasonCall)
         outcome = AgentOutcome.abstain if name == "abstain" else AgentOutcome.escalate
@@ -271,11 +281,27 @@ def run_tool(
     raise ToolError(f"unknown tool {name}")
 
 
-def _propose(parsed: ProposeCall, ctx: CaseContext, prior_steps: list[AgentStep]) -> ToolOutcome:
+def _propose(
+    parsed: ProposeCall,
+    ctx: CaseContext,
+    prior_steps: list[AgentStep],
+    *,
+    disabled: frozenset[str],
+) -> ToolOutcome:
     if parsed.action != ctx.candidate.action:
         raise ToolError(
             f"action must stay {ctx.candidate.action.value}; this case was routed for that action"
         )
+    if _owner_question_pending(ctx, prior_steps, disabled):
+        raise ToolError(
+            "The owner of this new task was not assigned. "
+            "Call ask_clarification before propose_update. "
+            f"The question must include the task title ({ctx.candidate.description!r}) and ask who will do it. "
+            "If the answer names a team member, use that person as owner. "
+            'If the answer is "no answer" or names nobody, propose this create with owner null. '
+            "Do not invent a person."
+        )
+    parsed = _copy_resolved_due_date(parsed, ctx)
     lines = _evidence_lines(ctx.meeting, parsed.evidence_refs)
     task: TaskRecord | None = None
     inferred: str | None = None
@@ -334,6 +360,57 @@ def _propose(parsed: ProposeCall, ctx: CaseContext, prior_steps: list[AgentStep]
         terminal=AgentOutcome.propose_update,
         proposal=proposal,
     )
+
+
+def _owner_question_pending(
+    ctx: CaseContext,
+    prior_steps: list[AgentStep],
+    disabled: frozenset[str],
+) -> bool:
+    """A create reached the agent because nobody was named as owner."""
+    if ctx.candidate.action != ActionType.create or MISSING_OWNER not in ctx.reasons:
+        return False
+    if "ask_clarification" in disabled:
+        return False
+    return not _clarification_was_answered(prior_steps)
+
+
+def _clarification_was_answered(steps: list[AgentStep]) -> bool:
+    for step in steps:
+        if step.tool != "ask_clarification" or not step.valid:
+            continue
+        try:
+            payload = json.loads(step.observation)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, dict) and "answer" in payload:
+            return True
+    return False
+
+
+def _question_names_task(question: str, description: str) -> bool:
+    """The simulated coordinator answers when the question names the task title."""
+    content = [word for word in tokenize(description) if len(word) >= 4]
+    if not content:
+        content = tokenize(description)
+    if not content:
+        return True
+    return bool(set(tokenize(question)) & set(content))
+
+
+def _copy_resolved_due_date(parsed: ProposeCall, ctx: CaseContext) -> ProposeCall:
+    """Keep a deadline the router already resolved when the model leaves it out.
+
+    An open-owner create used to skip the agent with that date filled in. Asking
+    who owns it must not drop the date. An explicit null from the model stays null.
+    """
+    if parsed.action != ActionType.create or MISSING_OWNER not in ctx.reasons:
+        return parsed
+    if "due_date" in parsed.model_fields_set:
+        return parsed
+    if ctx.match.due_date_ambiguous or ctx.match.resolved_due_date is None:
+        return parsed
+    return parsed.model_copy(update={"due_date": ctx.match.resolved_due_date.isoformat()})
 
 
 def _evidence_lines(meeting: MeetingTranscript, refs: list[str]) -> list[Utterance]:

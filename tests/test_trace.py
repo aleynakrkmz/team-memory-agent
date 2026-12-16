@@ -25,7 +25,7 @@ from tests.demo_support import ROOT, open_tasks_before
 from tests.fakes import FakeLLM
 from tests.test_agent import _propose_api, _run, _tool
 from tests.test_extract import _meeting_one_payload
-from tests.test_pipeline import _meeting_three_payload
+from tests.test_pipeline import _meeting_three_payload, unassigned_create_replies
 
 DEMO = str(ROOT / "samples" / "demo")
 
@@ -152,6 +152,7 @@ def _meeting_three_client() -> OllamaClient:
                 _meeting_three_payload(),
                 _tool("search_meetings", query="payment API endpoint"),
                 _propose_api(),
+                *unassigned_create_replies(),
             ],
             prompt_tokens=80,
             output_tokens=20,
@@ -213,8 +214,8 @@ def test_pipeline_trace_covers_every_stage_and_ollama_token_counts(tmp_path, cap
     assert all("score" in row and "task_id" in row for event in ranked for row in event["ranked"])
 
     routes = [event for event in events if event["stage"] == "route" and event["event"] == "decision"]
-    assert [event["route"] for event in routes] == ["clear", "hard", "clear", "clear"]
-    assert [event["route_label"] for event in routes] == ["easy", "hard", "easy", "easy"]
+    assert [event["route"] for event in routes] == ["clear", "hard", "hard", "clear"]
+    assert [event["route_label"] for event in routes] == ["easy", "hard", "hard", "easy"]
     assert routes[1]["reasons"]
     assert routes[0]["proposal"]["task_version"] == 1
 

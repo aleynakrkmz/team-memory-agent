@@ -56,13 +56,18 @@ from pathlib import Path
 from pydantic import TypeAdapter
 
 from app.agent import DemoMemory, MemoryReader, resolve_hard_cases
-from app.agent.ablation import ablation_label, normalize_ablation, skips_agent_loop
+from app.agent.ablation import (
+    ablation_label,
+    clarification_enabled,
+    normalize_ablation,
+    skips_agent_loop,
+)
 from app.agent.memory import SimulatedClarification, clarifications_from_file
 from app.baseline import B2Error, run_b2
 from app.extract import ExtractionError, LLMClient, extract_candidates, ollama_client_from_env
 from app.extract.client import usage_summary
 from app.match import match_candidates
-from app.route import route_candidates
+from app.route import promote_unassigned_creates, route_candidates
 from app.schemas import (
     AgentDecision,
     MeetingPreview,
@@ -226,6 +231,11 @@ def run_meeting(
     trace_matches(matches)
     _progress("route...")
     decisions = route_candidates(meeting, candidates, matches, tasks, team)
+    # B1 and A1/A3 keep a null-owner create on the clear path: B1 cannot ask,
+    # and with clarification off the null owner is already an acceptable field.
+    # The full agent and A2 ask who owns it.
+    if system == "agent" and clarification_enabled(ablation):
+        decisions = promote_unassigned_creates(candidates, decisions)
     trace_routes(decisions)
     agent_decisions: list[AgentDecision] = []
     if system == "agent" and any(decision.route == RouteKind.hard for decision in decisions):

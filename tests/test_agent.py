@@ -11,8 +11,8 @@ from app.agent.loop import TRANSCRIPT_END, TRANSCRIPT_START, load_system_prompt,
 from app.agent.memory import NO_ANSWER, DemoMemory, SimulatedClarification, clarifications_from_file
 from app.agent.tools import TOOL_NAMES
 from app.match import match_candidates
-from app.route import TASK_UNCLEAR, route_candidates
-from app.schemas import ActionType, AgentOutcome, CandidateChange, EvidenceQuote
+from app.route import MISSING_OWNER, TASK_UNCLEAR, route_candidates
+from app.schemas import ActionType, AgentOutcome, CandidateChange, EvidenceQuote, RouteKind
 from tests.demo_support import DEMO_INPUTS, DEMO_KEYS, load_demo, open_tasks_before
 from tests.fakes import FakeLLM
 
@@ -611,3 +611,145 @@ def test_a_meeting_within_budget_runs_normally():
     )
     assert not result.automatic
     assert result.trace.steps
+
+
+def _propose_load_tests(**overrides) -> str:
+    body = {
+        "tool": "propose_update",
+        "action": "create",
+        "description": "Load tests before the release",
+        "owner": None,
+        "evidence_refs": ["L6"],
+    }
+    body.update(overrides)
+    return json.dumps(body)
+
+
+def _open_owner_case(*, clarifications=(), due_phrase=None):
+    """The demo load-tests create, routed as missing_owner the way the agent pipeline will."""
+    meeting, team = load_demo(3)
+    tasks = open_tasks_before(3)
+    candidate = _change(
+        ActionType.create,
+        "Load tests before the release",
+        due_phrase=due_phrase,
+        line="L6",
+        quote="load tests",
+    )
+    matches = match_candidates([candidate], tasks, meeting.meeting_date)
+    decisions = route_candidates(meeting, [candidate], matches, tasks, team)
+    decision = decisions[0].model_copy(
+        update={"route": RouteKind.hard, "reasons": [MISSING_OWNER], "proposal": None}
+    )
+    reader = DemoMemory.load(
+        DEMO_INPUTS,
+        tasks=tasks,
+        team=team,
+        current_meeting=meeting,
+        clarifications=list(clarifications),
+    )
+    return meeting, tasks, team, candidate, matches[0], decision, reader
+
+
+def _run_open_owner(responses, **kwargs):
+    meeting, tasks, team, candidate, match, decision, reader = _open_owner_case(
+        clarifications=kwargs.pop("clarifications", ()),
+        due_phrase=kwargs.pop("due_phrase", None),
+    )
+    client = FakeLLM(responses)
+    result = run_case(
+        meeting=meeting,
+        candidate=candidate,
+        match=match,
+        decision=decision,
+        tasks=tasks,
+        team=team,
+        client=client,
+        reader=reader,
+        **kwargs,
+    )
+    return result, client
+
+
+def test_system_prompt_tells_the_agent_to_ask_when_a_create_has_no_owner():
+    text = load_system_prompt()
+    assert "missing_owner" in text
+    assert "ask_clarification before propose_update" in text
+
+
+def test_an_unassigned_create_must_ask_who_owns_it_before_proposing():
+    clarifications = [
+        SimulatedClarification(contains="load", answer="Ayşe", meeting_no=3),
+    ]
+    result, _client = _run_open_owner(
+        [
+            _propose_load_tests(),
+            _tool("ask_clarification", question="Who will run the load tests before the release?"),
+            _propose_load_tests(owner="Ayşe"),
+        ],
+        clarifications=clarifications,
+    )
+    assert [step.tool for step in result.trace.steps] == [
+        "propose_update",
+        "ask_clarification",
+        "propose_update",
+    ]
+    assert "ask_clarification" in result.trace.steps[0].observation
+    assert result.outcome == AgentOutcome.propose_update
+    assert result.proposal is not None
+    assert result.proposal.fields.owner == "Ayşe"
+    assert result.proposal.fields.description == "Load tests before the release"
+
+
+def test_a_question_about_an_unassigned_create_must_name_the_task():
+    clarifications = [
+        SimulatedClarification(contains="load", answer="Ayşe", meeting_no=3),
+    ]
+    result, _client = _run_open_owner(
+        [
+            _tool("ask_clarification", question="Who should do it?"),
+            _tool("ask_clarification", question="Who will run the load tests before the release?"),
+            _propose_load_tests(owner="Ayşe"),
+        ],
+        clarifications=clarifications,
+    )
+    assert "Load tests before the release" in result.trace.steps[0].observation
+    assert result.proposal is not None
+    assert result.proposal.fields.owner == "Ayşe"
+
+
+def test_no_answer_on_an_unassigned_create_keeps_owner_null():
+    result, _client = _run_open_owner(
+        [
+            _tool("ask_clarification", question="Who will run the load tests before the release?"),
+            _propose_load_tests(owner=None),
+        ]
+    )
+    assert json.loads(result.trace.steps[0].observation)["answer"] == NO_ANSWER
+    assert result.outcome == AgentOutcome.propose_update
+    assert result.proposal is not None
+    assert result.proposal.fields.owner is None
+
+
+def test_an_unassigned_create_keeps_a_deadline_the_router_already_resolved():
+    result, _client = _run_open_owner(
+        [
+            _tool("ask_clarification", question="Who will run the load tests before the release?"),
+            _propose_load_tests(owner=None),
+        ],
+        due_phrase="by the 18th",
+    )
+    assert result.proposal is not None
+    assert result.proposal.fields.owner is None
+    assert result.proposal.fields.due_date == date(2026, 11, 18)
+
+
+def test_clarification_off_still_proposes_an_unassigned_create_with_owner_null():
+    result, _client = _run_open_owner(
+        [_propose_load_tests(owner=None)],
+        ablation="no_clarification",
+    )
+    assert result.outcome == AgentOutcome.propose_update
+    assert result.proposal is not None
+    assert result.proposal.fields.owner is None
+    assert result.trace.steps[0].tool == "propose_update"

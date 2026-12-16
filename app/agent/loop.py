@@ -29,6 +29,7 @@ from app.agent.tools import (
     tool_json_schema,
 )
 from app.extract.client import LLMClient, OllamaGenerationError, OllamaTimeout
+from app.route import MISSING_OWNER
 from app.schemas import (
     AgentDecision,
     AgentOutcome,
@@ -458,6 +459,15 @@ def render_user_message(
             f"Candidate description: {_plain(ctx.candidate.description)}",
             f"Candidate owner: {ctx.candidate.owner or 'null'}",
             f"Candidate due_phrase: {ctx.candidate.due_phrase or 'null'}",
+        ]
+    )
+    if MISSING_OWNER in ctx.reasons:
+        resolved = ctx.match.resolved_due_date.isoformat() if ctx.match.resolved_due_date else "null"
+        parts.append(
+            f"Resolved due date: {resolved}. Copy this onto the create. Do not invent a different date."
+        )
+    parts.extend(
+        [
             f"Extractor cited line ids: {cited}",
             "Router scores (our calculation):",
         ]
