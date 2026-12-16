@@ -51,6 +51,13 @@ planned").
   the `meetings over 5 min` column in `eval/compare.py`). It does not stop a meeting. This stays as it is:
   changing the loop or `config/` before the freeze would change the system under test. Calls and tokens stay
   enforced per meeting (`meeting_max_calls` 25, `meeting_max_tokens` 40,000; B2: 2 calls and 30,000 tokens).
+- **Scorer change after the development runs (field 4).** PR #50 made the scorer fold a plural to its singular
+  when it matches a proposed task title to a key title ("settings" = "setting"; `eval/scorer.py` `singular`).
+  It applies to every system alike and does not change the system's own matching (`app.match`). It was merged
+  after part of the 16 December development runs had been scored, so all of them were scored again from their
+  saved proposals (replay) with the new scorer: the 63 runs of code `391e639` and the 56 model runs of code
+  `e5ca1f2` (the final development run). Every row came out the same, and so does every number reported here.
+  The held-out run is scored with the new scorer from the start.
 - **Routing thresholds.** `config/routing.json` sets `bm25_tau` 0.5 and `bm25_margin` 1.5. Those are the
   design's starting values (section 3.2). No tuning result on the development set exists. They are left at the
   starting values and frozen as such.
