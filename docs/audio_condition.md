@@ -91,11 +91,46 @@ uv run python -m datagen.audio stt <audio_dir> --project <project> --out <audio_
   original lines of the same speaker that it overlaps. An event whose lines were lost in transcription keeps an
   empty evidence list; `audio_condition.json` lists such events and the full line map for every meeting.
 - The expected changes themselves (`scenario.json`) do not change: what was said is what is expected.
+- **Word error rate.** `audio_condition.json` also holds the WER of every meeting and of the whole project:
+  substitutions, deletions and insertions of a minimum word-level edit, divided by the words of the written
+  meeting. Before counting, both sides are lower-cased, punctuation is removed, and numbers and a few spellings
+  are put in one form ("eleventh", "11th" -> `11th`; "twenty-one" -> `21`; "Okay" -> `ok`), so a word that was
+  heard right and only written differently is not an error, as in the usual normalized WER. The **raw WER**,
+  without that step, is reported next to it (`wer_raw`). Each speaker's words are compared with that speaker's
+  words (the tracks are per speaker), and the project's WER sums the errors over all meetings before dividing
+  (not a mean of rates).
+  For an audio project that already exists, no model is needed:
+  `uv run python -m datagen.audio wer <audio_project> --project <project>`.
+  On `samples/audio_demo`: WER 0.010 (1 substitution in 99 words: "Fine" heard as "Find"); raw WER 0.051
+  (also "Okay"/"OK", "7th"/"seventh", "12th"/"twelfth", "11th"/"eleventh").
+
+## All steps in one command
+
+```bash
+uv run python eval/audio_run.py datagen/out/test/test01 datagen/out/test/test02 --out runs/audio --device cuda
+```
+
+`eval/audio_run.py` runs, for every project: text to speech, speech to text (with WER), then carry-forward runs in
+both conditions (the written transcripts and the transcripts from audio): agent and B2 `--repeats` times (3 by
+default), B1 once. It writes `summary.md` and `summary.json` (change F1 per condition and system, mean and range
+over the repeats; F1 per project; WER and events without evidence per project) and `environment.json` (code commit,
+package and model versions). Run it again after a stop: finished steps are skipped and nothing is overwritten.
+`--skip-written` runs the audio condition only. Tests without the models: `tests/test_audio_run.py`.
+`--audio-from <dir>` uses tracks made earlier instead of making new ones (for the sample project:
+`--audio-from samples/audio_demo/audio/tracks`); they are checked to be the audio of the same transcript.
+The audio is made once per project and every repeat of every system uses the same transcripts from audio:
+Kokoro's output is not bit-identical from one run to the next (seen on `samples/audio_demo`, 16 December 2026:
+a second synthesis was heard as "setting screen" where the first was heard as "settings screen").
+
+On Colab: `notebooks/colab_audio_condition.ipynb` (GPU runtime; set `REF` to the freeze tag; upload the held-out
+synthetic set as a zip, checked against its manifest; outputs kept on Google Drive so a disconnect loses nothing).
 
 ## Plan (design §6.6)
 
 Full agent, carry-forward, three repeats, on the held-out synthetic projects; the word error rate and the number
-of events whose evidence was lost are reported next to the change F1 of both conditions. If time runs short, the
+of events whose evidence was lost are reported next to the change F1 of both conditions. B1 (one run) and B2
+(three repeats) are run on the same audio projects as well (added 16 December 2026), so all three systems are
+compared in both conditions, as on the sample project. If time runs short, the
 cut rule of design §2.4 applies: the audio condition is reduced to the demonstration only (one meeting processed
 from audio to approved changes).
 

@@ -7,7 +7,9 @@ mode) the task list after the meeting. The answer key is the project's scenario.
 to a gold task through `id_map` (seeded tasks keep their id; a task the system created is mapped when its create
 proposal is matched). A create proposal is matched to a create event of the same meeting by its description:
 the share of the shorter description's words that also appear in the other one (words as app.match tokenises
-them), at least DESC_THRESHOLD. Matching is one-to-one and greedy by that share; ties are broken by order.
+them, with a plural folded to its singular: "settings" = "setting", "notes" = "note", "stories" = "story"), at
+least DESC_THRESHOLD. Matching is one-to-one and greedy by that share; ties are broken by order. The plural fold is
+the scorer's only: the system's own matching (app.match) is not changed by it.
 
 **Change F1 (primary).** A proposal is correct when its type, its gold task and the required fields are right:
 create: owner and due date (null when the meeting leaves them open; the coordinator's answer is accepted for a
@@ -38,8 +40,26 @@ TYPES = [a.value for a in ActionType]
 NOT_DECIDED = "not decided"
 
 
+_NOT_PLURAL = {"news", "series", "species", "means"}
+
+
+def singular(word: str) -> str:
+    """An English plural folded to its singular, for title matching only: "settings" -> "setting",
+    "stories" -> "story", "boxes" -> "box". Words that end in -ss, -us or -is, short words, and a few words that
+    are not plurals ("news", "series") are kept."""
+    if len(word) <= 3 or word.endswith(("ss", "us", "is")) or word in _NOT_PLURAL:
+        return word
+    if word.endswith("ies") and len(word) > 4:
+        return word[:-3] + "y"
+    if word.endswith(("ches", "shes", "xes", "zes", "sses")):
+        return word[:-2]
+    if word.endswith("s"):
+        return word[:-1]
+    return word
+
+
 def desc_similarity(a: str, b: str) -> float:
-    ta, tb = set(tokenize(a)), set(tokenize(b))
+    ta, tb = {singular(w) for w in tokenize(a)}, {singular(w) for w in tokenize(b)}
     if not ta or not tb:
         return 0.0
     return len(ta & tb) / min(len(ta), len(tb))
