@@ -8,6 +8,8 @@ A candidate is clear only when all three hold:
 2. The fields that the action requires are resolved. A create may leave
    owner and due date empty when the meeting did not state them. Other
    missing or conflicting fields go to the agent. They are not guessed.
+   B1 stops here. The agent pipeline then calls `promote_unassigned_creates`
+   when clarification is available, so a create with no owner is asked about.
 3. No other candidate in this meeting refers to the same task.
 
 τ and the margin are starting values in config/routing.json.
@@ -116,6 +118,44 @@ def route_candidates(
             )
         )
     return decisions
+
+
+def promote_unassigned_creates(
+    candidates: list[CandidateChange],
+    decisions: list[RoutingDecision],
+) -> list[RoutingDecision]:
+    """Send a create with no stated owner to the agent so it can ask who owns it.
+
+    The shared router leaves that create clear. A missing owner is allowed on
+    create, and B1 has nobody to ask, so B1 keeps calling `route_candidates`
+    alone and still proposes the create with owner null. The agent pipeline
+    calls this only when clarification is available. A create that already
+    names an owner is unchanged, including a named assignee and a resolved
+    deadline. An assign with no owner is already hard.
+    """
+    if len(candidates) != len(decisions):
+        raise ValueError("decisions must line up with candidates")
+    promoted: list[RoutingDecision] = []
+    for candidate, decision in zip(candidates, decisions, strict=True):
+        if decision.candidate_index != len(promoted):
+            raise ValueError("decisions must stay in candidate order")
+        if (
+            candidate.action == ActionType.create
+            and candidate.owner is None
+            and MISSING_OWNER not in decision.reasons
+        ):
+            promoted.append(
+                RoutingDecision(
+                    candidate_index=decision.candidate_index,
+                    route=RouteKind.hard,
+                    reasons=[*decision.reasons, MISSING_OWNER],
+                    matched_task_id=decision.matched_task_id,
+                    proposal=None,
+                )
+            )
+        else:
+            promoted.append(decision)
+    return promoted
 
 
 class _Draft:

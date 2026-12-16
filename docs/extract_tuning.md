@@ -94,3 +94,62 @@ new tasks came out as an assign plus a set_due_date instead of one create, so th
 example. The same check, without that example, filled owner and due_phrase on the creates in demo meetings 1
 and 2. If a later dev run still drops owners and dates, restore `prompts/extract.md` from the parent of #38
 (`5783dc1`).
+
+## 16 December: open-owner changes were never asked about
+
+The 16 December development run (code `391e639`, which is PR #41) asked 3 clarification questions in 35
+meetings, and none of them were about the 8 gold changes whose owner the key leaves open. A3 (clarification
+off) therefore barely moved reset-to-gold F1 (agent 0.781, A3 0.786). Those figures are that run, recorded in
+`docs/evaluation_contract.md`. This checkout does not contain the development set, so they were not remeasured
+here.
+
+PR #41 did not remove the cases that should be asked about. A gold change with `ambiguity: owner` is written
+so the owner's name does not appear (`datagen/common.py`). Both the pre-#38 extractor and #41 say to leave
+`owner` null when nobody was named. #41's positive create rule only fills an owner when a person is named or
+commits to the task, which is the case the 15 December run was dropping. #38's wording ("null when nobody
+takes it", illustrated only by a question plus "Sure.") made a direct gift look unassigned; #41 restored the
+older null rule and stated the named-person case in the positive. `prompts/extract.md` is unchanged by this
+fix, so a named assignee and a stated deadline are still extracted.
+
+Asking was rare for a reason that predates #38 and #41. `prompts/agent.md` has listed `ask_clarification`
+since the loop was added (`bc64c84`) and has never said when to call it. `app/route/route.py` has, since
+`63f5f85`, treated a create with a null owner as clear (`missing_owner` is only for assign). The open-owner
+gold changes are creates ("someone has to run load tests"). They never entered the loop, so the tool could
+not fire. The 3 questions in the 16 December run were on other hard cases. #41 can only affect that count
+indirectly, if the model invents an owner for a task nobody was given. The prompt forbids that, and this
+change does not rely on it.
+
+The scorer accepts either a null owner or the coordinator's answer on an open-owner change
+(`eval/scorer.py` `check_fields`). A correct null owner is already a correct field, which is why turning
+clarification off does not move F1 even after the agent starts asking. The number that should move is asking
+recall. Gözde's dev re-run should report that, plus agent and A3 F1 in both modes, rather than expect F1 to
+jump.
+
+What changed, and what did not:
+
+- `promote_unassigned_creates` sends a create with no stated owner into the agent with reason `missing_owner`,
+  only when the loop runs and `ask_clarification` is offered (the full agent and A2). B1 still uses
+  `route_candidates` alone, so it keeps the clear proposal. A1 and A3 also keep it: with nobody to ask, a
+  null owner stays the clear-path field the scorer already accepts.
+- A create that already names a team member, including a named assignee and a resolved deadline, stays clear.
+- `prompts/agent.md` tells the model to ask before proposing that create. The question must include the task
+  title, because the simulated coordinator answers only when a title word appears. If the answer names a team
+  member, that person is the owner. If it is "no answer" or names nobody, the create is proposed with owner
+  null. The model is not left to remember this: `propose_update` is refused until a question that names the
+  task has been answered, and a deadline the router already resolved is copied when the model leaves the date
+  out. A3 skips the refusal and can still propose owner null.
+- `prompts/extract.md` is not changed. Plan B, if a dev re-run shows named owners or deadlines dropping again,
+  or asking recall not rising, is to revert this branch to current `main`.
+
+### Spot check on `samples/demo` (not an F1)
+
+`qwen3:8b` through Ollama, thinking off, temperature 0, the same client settings as the pipeline. Reset-style
+task list from the demo key. No held-out data. One pass on `main` (`5cf25ac`) and one pass on this change.
+
+| Meeting | Before (`main`) | After |
+|---|---|---|
+| 1 | 0 questions. Login page Ayşe 2026-11-06, Database schema Can 2026-11-04, Project report draft Zeynep with no date. All three gold creates correct. | Same. 0 questions. Same owners and dates. |
+| 2 | 0 questions. Payment API endpoint Ali 2026-11-18 and API documentation Ayşe 2026-11-30 stayed clear and correct. The model also emitted an extra create "Caching layer" with owner null, and the router left it clear. Database schema complete and the login-page date move were missed. | Same correct creates, still with no question. "Caching layer" was routed `missing_owner`. The agent asked "Who will be responsible for implementing the caching layer?" and, with no scripted answer, proposed it with owner null. The two misses were unchanged. |
+| 3 | Extraction failed before routing, twice, including a retry: the quote for L8 dropped "One more thing, ". The load-tests case was not reached. | The same extraction failure. `prompts/extract.md` is unchanged, so this is not a difference in the new path. |
+
+Meeting 3 is the demo's real open-owner create. This spot check did not exercise it, because extraction rejected the quote first. Meeting 2 is the live check that a named assignee plus a stated deadline still skips the question, and that a create with no owner now asks.

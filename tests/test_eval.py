@@ -10,7 +10,7 @@ from eval.scorer import (Row, change_f1, clarification_scores, desc_similarity, 
 from tests.demo_support import ROOT, load_demo
 from tests.fakes import FakeLLM
 from tests.test_extract import _meeting_one_payload
-from tests.test_pipeline import _meeting_three_payload
+from tests.test_pipeline import _meeting_three_payload, unassigned_create_replies
 
 DEMO = ROOT / "samples" / "demo"
 
@@ -141,7 +141,7 @@ def _meeting_two_payload():
 
 def test_agent_trial_with_a_fake_model_is_marked_mock(tmp_path):
     client = FakeLLM([_meeting_one_payload(), _meeting_two_payload(), _meeting_three_payload(),
-                      json.dumps({"tool": "escalate", "reason": "test"})])
+                      json.dumps({"tool": "escalate", "reason": "test"}), *unassigned_create_replies()])
     out = run_trial(DEMO, "agent", "reset", out_root=tmp_path, client=client, say=lambda _: None)
     scores = json.loads((out / "scores.json").read_text())
     assert scores["execution_mode"] == "mock"

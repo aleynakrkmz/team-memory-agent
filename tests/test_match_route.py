@@ -5,10 +5,12 @@ from datetime import date
 from app.match import match_candidates
 from app.route import (
     DUE_DATE_AMBIGUOUS,
+    MISSING_OWNER,
     OWNER_NOT_IN_TEAM,
     SAME_TASK_CONFLICT,
     TASK_UNCLEAR,
     load_thresholds,
+    promote_unassigned_creates,
     route_candidates,
 )
 from app.schemas import ActionType, CandidateChange, EvidenceQuote, RouteKind
@@ -141,6 +143,51 @@ def test_two_candidates_for_the_same_task_both_go_to_the_agent():
     assert [item.route for item in decisions] == [RouteKind.hard, RouteKind.hard]
     assert all(SAME_TASK_CONFLICT in item.reasons for item in decisions)
     assert all(item.proposal is None for item in decisions)
+
+
+def test_shared_router_leaves_an_unassigned_create_clear_and_the_agent_hook_sends_it_on():
+    """B1 keeps a null-owner create. The agent hook is what makes it a question.
+
+    A named assignee and a stated deadline stay on the clear path.
+    """
+    open_owner = [
+        _change(ActionType.complete, "Login page", line="L2", quote="login page"),
+        _change(ActionType.assign, "that API thing from last week", owner="Can", line="L4", quote="that API thing"),
+        _change(ActionType.create, "Load tests before the release", line="L6", quote="load tests"),
+        _change(ActionType.cancel, "Project report draft", line="L8", quote="project report draft"),
+    ]
+    _tasks, _matches, decisions = _route(3, open_owner)
+    assert decisions[2].route == RouteKind.clear
+    assert decisions[2].proposal is not None
+    assert decisions[2].proposal.fields.owner is None
+
+    promoted = promote_unassigned_creates(open_owner, decisions)
+    assert [item.route for item in promoted] == [
+        RouteKind.clear,
+        RouteKind.hard,
+        RouteKind.hard,
+        RouteKind.clear,
+    ]
+    assert promoted[2].proposal is None
+    assert MISSING_OWNER in promoted[2].reasons
+    assert promoted[1].reasons == decisions[1].reasons
+
+    named = [
+        _change(
+            ActionType.create,
+            "Login page",
+            owner="Ayşe",
+            due_phrase="by the 6th",
+            line="L2",
+            quote="login page",
+        )
+    ]
+    _tasks, matches, clear = _route(1, named)
+    again = promote_unassigned_creates(named, clear)
+    assert again[0].route == RouteKind.clear
+    assert again[0].proposal is not None
+    assert again[0].proposal.fields.owner == "Ayşe"
+    assert again[0].proposal.fields.due_date == matches[0].resolved_due_date == date(2026, 11, 6)
 
 
 def test_unknown_owner_and_a_raised_threshold_are_hard():
