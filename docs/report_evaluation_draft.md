@@ -95,7 +95,7 @@ The held-out set is run once, from a frozen version of the code, with every plan
 
 - Only the WS3 lead read the held-out synthetic meetings; after reading them she made no change to prompts, rules or limits. The AI assistant that helped her check the key was not used for any change to the agent or its prompts afterwards.
 - The synthetic meetings were in the repository only encrypted until the freeze, so no team member or coding assistant could read them.
-- The hand-written and AMI meetings were written and labelled by WS1 and committed in plain text before the freeze. \[Open: state whether WS1 changed prompts or rules after writing them.\]
+- The hand-written and AMI meetings were written and labelled by WS1 and committed in plain text before the freeze. After writing and labelling them, WS1 made no change to prompts, rules or limits.
 - The test notebook refuses to run the held-out set from anything but a tag, and checks every file's seal first.
 
 **Audio condition (secondary).** The contract also plans a run on Kokoro audio of the held-out synthetic meetings, transcribed back with faster-whisper (`datagen/audio.py`). The chain was run end to end with the real models on a short sample project that is in neither set (PR #35): 13 of 13 lines came back with the right speaker and order, and the agent, B1 and B2 ran on the result. \[Open: who runs it on the held-out synthetic meetings, and when.\]
