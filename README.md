@@ -51,7 +51,7 @@ When `uv` is installed, the script runs `uv sync`. When it is not, it falls back
 
 | Flag | File | What it installs |
 |------|------|------------------|
-| `--with-audio` | `requirements-audio.txt` | Optional `faster-whisper`, `kokoro`, and `soundfile`. On macOS, `av==15.1.0` is pinned. |
+| `--with-audio` | `requirements-audio.txt` | Optional `faster-whisper`, `kokoro`, and `soundfile`, pinned (`av==15.1.0`, `faster-whisper==1.2.1`, `kokoro==0.9.4`) on every platform. |
 | `--with-dev` | `requirements-dev.txt` | `pytest` and `httpx` |
 | `--pull-model` |  | Pulls `qwen3:8b` with Ollama when Ollama is already running |
 

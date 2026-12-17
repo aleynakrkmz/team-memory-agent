@@ -84,8 +84,17 @@ Two install problems seen on macOS (12 December 2026):
 
 - PyAV: `av` 16 and newer fails to build on some Macs, and `faster-whisper` 1.2.1 fails at run time with PyAV 19
   (`open() got an unexpected keyword argument 'metadata_errors'`). Pin the last good release first
-  (`av==15.1.0`), then install the three packages. `./init_env.sh --with-audio` does that pin on Darwin via
-  `requirements-audio.txt`.
+  (`av==15.1.0`), then install the three packages. The same failure happens on Linux (Colab), so
+  `requirements-audio.txt` pins `av==15.1.0` on every platform, together with the versions the audio condition was
+  checked with (`faster-whisper==1.2.1`, `kokoro==0.9.4`, and Kokoro's spaCy model `en_core_web_sm` 3.8.0, which
+  it would otherwise download at first use); `./init_env.sh --with-audio` installs it.
+- Colab (checked 17 December 2026): Colab's own Python is 3.13, and Kokoro 0.9.4 needs Python 3.12, so install into
+  the project's `.venv` (`uv sync`, then `uv pip install --python .venv/bin/python -r requirements-audio.txt`).
+  A plain `uv pip install` on Colab goes to the system Python and `uv run` then cannot import the packages.
+- The same tracks can give a transcript that differs by a word between machines: on `samples/audio_demo`, a Mac
+  (ARM CPU) wrote "settings screen" where Colab (x86 CPU) wrote "setting screen", with the same pinned versions
+  (WER 0.010 against 0.020). The committed `*_from_audio` transcripts were made on a Mac. Run every step of the
+  held-out audio condition on one machine, and keep its `environment.json`.
 - espeak-ng (used by Kokoro) cuts long data paths, so a virtual environment in a deep folder fails with
   `Error processing file '.../site-packages//phontab'`. Copy `espeakng_loader/espeak-ng-data` to a short path
   (for example `~/.cache/espeak-ng-data`) and call

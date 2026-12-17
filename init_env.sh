@@ -16,7 +16,7 @@ usage() {
 Usage: ./init_env.sh [--with-audio] [--with-dev] [--pull-model]
 
   --with-audio   Install optional speech packages (requirements-audio.txt).
-                 On macOS this pins av==15.1.0 before faster-whisper.
+                 Versions are pinned: av==15.1.0, faster-whisper==1.2.1, kokoro==0.9.4.
   --with-dev     Install pytest and httpx (requirements-dev.txt).
   --pull-model   Ask Ollama to pull qwen3:8b. Skipped with a message if
                  Ollama is missing or not running.
@@ -97,13 +97,11 @@ install_audio() {
   local py="$1"
   echo "Installing optional audio packages from requirements-audio.txt."
   echo "These are not required for the server or the tests."
-  case "$(uname -s)" in
-    Darwin)
-      echo "macOS: pinning av==15.1.0. PyAV 16+ fails to build on some Macs (docs/audio_condition.md)."
-      ;;
-  esac
+  echo "Pinned: av==15.1.0 (faster-whisper 1.2.1 fails with PyAV 16+), faster-whisper==1.2.1, kokoro==0.9.4."
   if command -v uv >/dev/null 2>&1; then
-    uv pip install -r requirements-audio.txt
+    # --python: install into this project's environment even when uv is set to use the system Python
+    # (Colab sets that, and a plain "uv pip install" then misses .venv).
+    uv pip install --python "$py" -r requirements-audio.txt
   else
     "$py" -m pip install -r requirements-audio.txt
   fi

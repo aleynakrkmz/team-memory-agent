@@ -1,11 +1,23 @@
 # Optional speech packages. The server, Replay Mode, and the test suite run
 # without them. Install with: ./init_env.sh --with-audio
 #
-# macOS: faster-whisper depends on PyAV. av 16 and newer fails to build on
-# some Macs, so av==15.1.0 is pinned there (docs/audio_condition.md).
+# Pinned to the versions the audio condition was checked with (17 December
+# 2026), on every platform, so the held-out run uses the same speech models:
+# - av==15.1.0: faster-whisper 1.2.1 fails at run time with PyAV 16 and newer
+#   (open() got an unexpected keyword argument 'metadata_errors'), on Linux
+#   (Colab) as well as macOS; av 16+ also fails to build on some Macs.
+# - faster-whisper==1.2.1 (model small.en, datagen/audio.py WHISPER_MODEL).
+# - kokoro==0.9.4 (Kokoro-82M). Kokoro's English front end (misaki) loads the
+#   spaCy model en_core_web_sm and downloads it at first use when it is missing;
+#   that download can land outside the project environment (it did on Colab),
+#   so the model is pinned here as well.
+# The packages need Python 3.12 (kokoro 0.9.4 requires < 3.13). Colab's own
+# Python is 3.13: install into the project's .venv, as init_env.sh and
+# notebooks/colab_audio_condition.ipynb do (uv pip install --python .venv/bin/python).
 # soundfile also needs the system libsndfile library.
 
-av==15.1.0; sys_platform == "darwin"
-faster-whisper
-kokoro
+av==15.1.0
+faster-whisper==1.2.1
+kokoro==0.9.4
 soundfile
+en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
