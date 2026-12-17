@@ -624,8 +624,13 @@ def decision_table(summary, pick):
             f"{summary[ck]['extract_median_s']} s per meeting" if ck else None, "low"),
     ]
     fixed = [
-        {"role": "speech-to-text", "model": "faster-whisper (size to be chosen)", "task": "audio to transcript",
-         "privacy": "local", "cost": "0", "local/free": "yes (CPU)", "fallback": "Parakeet TDT 0.6B v2 on a free Colab GPU (stretch 1)"},
+        {"role": "speech-to-text", "model": "faster-whisper small.en",
+         "version (digest)": "faster-whisper 1.2.1, model Systran/faster-whisper-small.en",
+         "task": "audio to transcript (one track per speaker)",
+         "reasoning depth": "none (transcription)",
+         "privacy": "local", "latency": "about 8 s per meeting of 20-25 s audio (laptop CPU, int8)", "cost": "0",
+         "local/free": "yes (CPU)", "fallback": "large-v3-turbo (multilingual) if names are not English; Parakeet TDT "
+                                                "0.6B v2 (stretch 1) not tried"},
         {"role": "retrieval comparison", "model": "nomic-embed-text v1.5", "task": "compared with BM25 on the development set only",
          "privacy": "local", "cost": "0", "local/free": "yes", "fallback": "BM25 only"},
         {"role": "text-to-speech (held-out audio)", "model": "Kokoro-82M", "task": "audio of the held-out synthetic projects",

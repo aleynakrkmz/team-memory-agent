@@ -17,7 +17,7 @@ python -m app.web --db data/live/memory.sqlite --port 8000
 | Flag | Effect |
 |------|--------|
 | `--with-dev` | Install `pytest` and `httpx` (`requirements-dev.txt`) |
-| `--with-audio` | Install optional `faster-whisper`, `kokoro`, and `soundfile` (`requirements-audio.txt`). On macOS this pins `av==15.1.0` |
+| `--with-audio` | Install optional `faster-whisper`, `kokoro`, and `soundfile` (`requirements-audio.txt`), pinned on every platform (`av==15.1.0`, `faster-whisper==1.2.1`, `kokoro==0.9.4`) |
 | `--pull-model` | Pull `qwen3:8b` when Ollama is already running |
 
 `requirements.txt` is the runtime set (FastAPI, uvicorn, python-multipart, and the rest of `pyproject.toml`). Speech packages stay out of that file. If Ollama is missing or not running, setup still finishes and tells you how to start it. B1 does not need a model.

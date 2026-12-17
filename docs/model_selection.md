@@ -34,9 +34,17 @@ This answers item 1 of the instructor's feedback on the design document ("Name y
 | generator A (development data) | mistral-nemo:12b | e7e06d107c6c86ed0cf45445f1790720b5092149c4c95f4d965844e9afbfdc89 | write development meetings from a scenario | low: follows a script | local (Ollama); no data leaves the machine | 54.6 s per meeting | 0 (local) | yes: free Colab T4 or laptop | gemma3:12b |
 | generator B (test data) | gemma3:12b | b92b218582c521ba287f38f1d6057dcd3c6cbff036f13cac97b5d861f5e58ec3 | write test meetings from a scenario | low: follows a script | local (Ollama); no data leaves the machine | 79.8 s per meeting | 0 (local) | yes: free Colab T4 or laptop | llama3.1:8b |
 | checker (answer-key check iv) | llama3.1:8b | 46e0c10c039e019119339687c3c1757cc81b9da49709a3b3924863ba87ca666e | list the changes in a generated meeting | low | local (Ollama); no data leaves the machine | 8.2 s per meeting | 0 (local) | yes: free Colab T4 or laptop | granite3.3:8b |
-| speech-to-text | faster-whisper (size to be chosen) |  | audio to transcript |  | local |  | 0 | yes (CPU) | Parakeet TDT 0.6B v2 on a free Colab GPU (stretch 1) |
+| speech-to-text | faster-whisper small.en | faster-whisper 1.2.1, model Systran/faster-whisper-small.en | audio to transcript (one track per speaker) | none (transcription) | local | about 8 s per meeting of 20-25 s audio (laptop CPU, int8) | 0 | yes (CPU) | large-v3-turbo (multilingual) if names are not English; Parakeet TDT 0.6B v2 (stretch 1) not tried |
 | retrieval comparison | nomic-embed-text v1.5 |  | compared with BM25 on the development set only |  | local |  | 0 | yes | BM25 only |
 | text-to-speech (held-out audio) | Kokoro-82M |  | audio of the held-out synthetic projects |  | local |  | 0 | yes | transcript condition only |
+
+**Speech-to-text size (17 December 2026).** The table left the faster-whisper size open; it is `small.en`. The
+meetings, the held-out ones included, are in English with English names, which is what an English-only model is
+for. On `samples/audio_demo` it gave WER 0.010 (normalized; one real error) and it runs on a laptop CPU. The
+multilingual `small` and `large-v3-turbo` were tried on `samples/audio_stress` (Turkish names): the WER hardly moved
+(0.031-0.063); only the names improved, with the team's names given as hotwords. That is not needed for English
+names, so `small.en` stays. Versions are pinned in `requirements-audio.txt` (faster-whisper 1.2.1, PyAV 15.1.0,
+Kokoro 0.9.4).
 
 ## Results per model
 
