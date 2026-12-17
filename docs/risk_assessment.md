@@ -1,6 +1,6 @@
 # Risk assessment: Team Memory Agent
 
-13 December 2026 · Aleyna Kırmızı Korkmaz, Bahadır Yandık, Gözde Nur Özdemir. The one-page version for the Session C table is a shortened copy of this file; this is the version for the final report.
+13 December 2026, updated 17 December with the held-out results · Aleyna Kırmızı Korkmaz, Bahadır Yandık, Gözde Nur Özdemir. The one-page version for the Session C table is a shortened copy of this file; this is the version for the final report.
 
 ## 1. Threat model
 
@@ -80,5 +80,7 @@ The system is not secure against a determined speaker in the meeting: the approv
 | 5 | Write access to the database file bypasses approval | The setup ("seed") path adds task versions without an approval (section 2). Protection rests on file permissions. **Detected, not prevented (PR #43):** `store verify` lists task versions that have no approval | Bahadır (WS2) |
 | 6 | Speech-to-text errors | A misheard name or merged line can create wrong evidence in the audio condition; the validator checks quotes against the transcript, not against the audio | Aleyna (WS1) |
 | 7 | Harms we did not think of | The same team wrote the threat model, the attacks and the rules, so harms outside them are unmeasured | Gözde Nur (WS3) |
+| 8 | Extraction falls back to the B1 rules | When the model's extraction fails, the agent uses the B1 rules for that meeting. On the held-out set this happened in 2 of 10 synthetic meetings (carry-forward) and in 2 of 3 AMI meetings (reset-to-gold) and in 1 of 3 hand-written meetings (meeting 3, both modes), and the 4 proposals from those AMI meetings were not supported by the lines they cite (hand check of 30 proposals). Every fallback is recorded in the run record and the trace, but the proposals still go to the coordinator | Bahadır (WS2) |
+| 9 | Real meetings are not handled | On the three AMI meetings (real speech) every system scored 0: the work is shared out implicitly, and the proposals were wrong or late. Used on real meetings, the system would put wrong proposals in front of the coordinator, which makes risk 4 worse | Aleyna (WS1) |
 
 Risks we checked and keep low: the live interface listens only on the local machine (127.0.0.1) by default; the agent has no outbound tool; model and package versions are pinned (`uv.lock`, model digest in every run record).
