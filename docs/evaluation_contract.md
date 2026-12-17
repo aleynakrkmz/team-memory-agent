@@ -57,7 +57,10 @@ planned").
   after part of the 16 December development runs had been scored, so all of them were scored again from their
   saved proposals (replay) with the new scorer: the 63 runs of code `391e639` and the 56 model runs of code
   `e5ca1f2` (the final development run). Every row came out the same, and so does every number reported here.
-  The held-out run is scored with the new scorer from the start.
+  PR #59 then put written forms in one form before title matching, as the word error rate does ("Sign-up page"
+  = "Signup page", "Phase two" = "Phase 2"; `datagen/normalize.py`). The same development runs were scored again
+  with that scorer: the 63 runs of `391e639`, the 56 model runs of `e5ca1f2` and the 14 B1 runs. Every row came
+  out the same again. The held-out run is scored with the scorer of the freeze tag, which has both changes.
 - **Routing thresholds.** `config/routing.json` sets `bm25_tau` 0.5 and `bm25_margin` 1.5. Those are the
   design's starting values (section 3.2). No tuning result on the development set exists. They are left at the
   starting values and frozen as such.

@@ -133,5 +133,5 @@ The test is small, so differences of a few F1 points between systems should be r
 - **Simulated reviewer and coordinator.** Approvals and answers to clarification questions come from code that knows the key, not from people; an approval is not a correctness check.
 - **One model.** All model-based systems use `qwen3:8b`; results may differ with other models.
 - **Development experiments.** Denied-approval test (carry-forward, 20% of approval requests denied, seed 42): no denied change was ever applied (B1 0 of 34, agent 0 of 25); change F1 fell from 0.607 to 0.517 (B1) and from 0.721 to 0.625 (agent), task-state accuracy from 0.757 to 0.521 and from 0.684 to 0.455. BM25 against `nomic-embed-text` for B1: 0.701 against 0.704 in reset-to-gold, 0.607 against 0.588 in carry-forward; BM25 stays. The agent with nomic was not run.
-- **Scorer change.** A plural fold in title matching (PR #50) came after some development runs were scored; all of them were scored again and no number changed.
+- **Scorer changes.** A plural fold (PR #50) and a normalization of written forms (PR #59) in title matching came after the development runs were scored; all of them were scored again after each change and no number changed.
 - **Asking precision is low.** After PR #47 most clarification questions are about changes that did not need one (precision 0.33-0.46).
