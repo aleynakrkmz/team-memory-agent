@@ -19,7 +19,7 @@ WHISPER_UNAVAILABLE = (
 )
 
 CLIP_SUFFIXES = {".wav", ".mp3", ".webm", ".m4a", ".ogg"}
-TRACK_SUFFIXES = {".wav"}
+TRACK_SUFFIXES = {".wav", ".mp3", ".m4a"}   # one file per speaker; mp3 and m4a are decoded by faster-whisper (PyAV)
 
 MEDIA_TYPES = {
     ".wav": "audio/wav",

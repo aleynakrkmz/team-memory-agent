@@ -32,10 +32,19 @@ Open `http://127.0.0.1:8000` and choose Live Mode. If the page cannot reach the 
 
 The database is created when you save the team. It is the same SQLite store as the rest of the project (`MemoryStore`). Meetings, proposals, run records, and committed tasks stay there. Audio files and the editable draft transcript sit next to the database (`data/live/memory-audio/` and `data/live/memory.live.json`) because stored transcript rows are append-only.
 
+## Try it with the sample recordings
+
+`samples/audio_demo/audio/trial_formats/meeting_01/` holds meeting 1 of the audio sample in three formats:
+`Selin.wav`, `Emre.m4a` and `Deniz.mp3` (the same speech as `samples/audio_demo/audio/tracks/meeting_01/`, converted
+for this check). Save a team with Selin (coordinator), Emre and Deniz, drop the three files on the speaker-track area,
+and press Transcribe: six lines come back in order, by the right speakers, and the agent proposes the two tasks of
+meeting 1 (search service for Emre by the 5th, settings screen for Deniz by the 7th). Rename one file to something
+that is not a team member's name to see the speaker menu ask for a choice.
+
 ## What you can do
 
 1. Save the project id, the coordinator, and the team. The coordinator is the only reviewer.
-2. Record from the browser microphone, upload one audio file (`.wav`, `.mp3`, `.webm`, `.m4a`, `.ogg`) with a speaker, or upload one `.wav` track per speaker. Tracks are merged in time order, the same way `datagen/audio.py` orders segments. Each clip can be played back in the page.
+2. Record from the browser microphone, upload one audio file (`.wav`, `.mp3`, `.webm`, `.m4a`, `.ogg`) with a speaker, or add one track per speaker (`.wav`, `.mp3` or `.m4a`): drag the files onto the drop area or choose them. Each track is listed with its length, a player and a speaker: the file name when it is a team member's name or alias (`Emre.wav` → Emre), otherwise you choose one. Names are matched exactly, with no accent or spelling tolerance. The tracks are transcribed only when every file has a speaker and no speaker has two files; a team member without a track is shown as a note. The tracks must be the recordings of one meeting, all started at the same moment (for example a per-participant export from Zoom, Teams or Meet), because the lines are merged in time order, the same way `datagen/audio.py` orders segments. Each clip can be played back in the page.
 3. Add or edit `Speaker: text` lines. You can run a meeting with no audio.
 4. Run **Agent** (default), **B1**, or **B2**. B1 needs no model. Agent and B2 use the Ollama model from `.env` (`AGENT_MODEL`, otherwise `qwen3:8b`). The trace streams while the run is going: extract, BM25 match, route, agent steps, validation, latency, and token counts.
 5. Approve, reject, or defer each proposal. A proposal that validation marks valid is approved with one click, and that writes the task version through `app/commit`. A proposal blocked by Rule 1 or Rule 2 is shown as blocked, with the reason. Its Approve button asks you to type `yes`. The server commits that approval only when the request includes `confirm_blocked` set to exactly `yes`; any other approve is refused and the task list is unchanged. The approval note and the trace record that this was a blocked proposal approved with that explicit override, and which rule blocked it. Reject stores a review and does not change the task list. Defer leaves the proposal pending so you can decide later. The recorded reviewer is still the team's coordinator.

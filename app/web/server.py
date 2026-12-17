@@ -164,7 +164,7 @@ def create_app(
     ) -> dict[str, Any]:
         engine = _require_transcriber(app)
         if not files:
-            raise ApiError(400, "bad_audio", "Choose at least one .wav track.")
+            raise ApiError(400, "bad_audio", "Choose at least one speaker track (.wav, .mp3 or .m4a).")
         labels = _speaker_labels(speakers, len(files))
         saved: list[Path] = []
         recordings: list[dict[str, Any]] = []
@@ -174,7 +174,8 @@ def create_app(
                 filename = Path(upload.filename or "track.wav").name
                 suffix = Path(filename).suffix.lower()
                 if suffix not in TRACK_SUFFIXES:
-                    raise ApiError(400, "bad_audio", f"Multi-speaker tracks must be .wav files. {filename} is not.")
+                    allowed = ", ".join(sorted(TRACK_SUFFIXES))
+                    raise ApiError(400, "bad_audio", f"Speaker tracks must be {allowed} files. {filename} is not.")
                 chosen = session.canonical_speaker(label, filename=filename)
                 data = upload.file.read()
                 if not data:
