@@ -1,6 +1,6 @@
 # Final report: Evaluation section (draft)
 
-**Draft, 13 December 2026.** Results are filled in after the held-out run (18-22 December). Everything in square brackets is still open and must be gone before the report is submitted.
+**Draft, 17 December 2026.** The held-out results are in. Everything in square brackets is still open and must be gone before the report is submitted.
 
 ## Purpose
 
@@ -89,7 +89,7 @@ The held-out set is run once, from a frozen version of the code, with every plan
 1. 13 December: last changes to the agent (extraction rules, ablation switches). \[Owner: WS2\]
 2. 16 December: full run on the development set (all systems, 3 repeats, ablations).
 3. 17 December: freeze. Rules, prompts, limits and thresholds are fixed with a git tag; nothing in `prompts/`, `config/`, `eval/b1.py` or `app/baseline/` changes after it. The held-out password is shared.
-4. 18-22 December: held-out run from the tag; all results reported.
+4. 17 December: held-out run from the tag (six notebook parts, 92 runs); all results reported.
 
 **Keeping the test unseen.**
 
@@ -102,26 +102,44 @@ The held-out set is run once, from a frozen version of the code, with every plan
 
 ## Results
 
-&#91;To fill after the held-out run, 22 December. The test notebook writes every table below to `results.md`, with the charts.\]
+**Held-out run, 17 December 2026.** Code `41b3988` (tag `freeze-2026-12-17`), `qwen3:8b` (digest `500a1f06…`), live, 92 runs, no failed meeting. The three repeats of the agent, B2 and every ablation gave the same result row by row for every project, so every range over repeats is zero. Full tables: `docs/heldout_results.md`.
 
-**Held-out, main comparison** (change F1 per project, mean and range across projects; pooled F1 in brackets):
+**Held-out, main comparison** (change F1 per project, mean and range across projects, then pooled F1):
 
 | Group | Mode | Agent | B1 rules | B2 one prompt |
 | --- | --- | --- | --- | --- |
-| Synthetic (2 projects) | Carry-forward | \[ \] | \[ \] | \[ \] |
-| Synthetic (2 projects) | Reset-to-gold | \[ \] | \[ \] | \[ \] |
-| Hand-written (1 project) | Carry-forward | \[ \] | \[ \] | \[ \] |
-| Hand-written (1 project) | Reset-to-gold | \[ \] | \[ \] | \[ \] |
-| AMI (1 project) | Carry-forward | \[ \] | \[ \] | \[ \] |
-| AMI (1 project) | Reset-to-gold | \[ \] | \[ \] | \[ \] |
+| Synthetic (2 projects, 36 changes) | Carry-forward | 0.475 (0.429-0.522); pooled 0.471 | 0.155 (0.080-0.231); pooled 0.157 | 0.551 (0.435-0.667); pooled 0.566 |
+| Synthetic (2 projects, 36 changes) | Reset-to-gold | 0.704 (0.560-0.848); pooled 0.724 | 0.225 (0.174-0.276); pooled 0.231 | 0.716 (0.583-0.848); pooled 0.737 |
+| Hand-written (1 project, 12 changes) | Carry-forward | 0.700 | 0.300 | 0.700 |
+| Hand-written (1 project, 12 changes) | Reset-to-gold | 0.857 | 0.600 | 0.700 |
+| AMI (1 project, 18 changes) | Carry-forward | 0.000 | 0.000 | 0.000 |
+| AMI (1 project, 18 changes) | Reset-to-gold | 0.000 | 0.000 | 0.000 |
 
-**Held-out, ablations** (reset-to-gold, all 16 meetings, each group reported separately): agent \[ \], A1 loop off \[ \], A2 search off \[ \], A3 clarification off \[ \].
+**Precision and recall.** On the synthetic set in reset-to-gold the agent and B2 found the same 21 of 36 changes (recall 0.583); the agent's precision is 0.955, B2's 1.000. In carry-forward the agent found 12 (precision 0.800, recall 0.333), B2 15 (0.882, 0.417), B1 4. Both model systems miss changes far more often than they propose wrong ones.
 
-**Other measures to report from the notebook:** precision and recall; near misses by field; task-state accuracy; unsupported proxy and hand check; calls, tokens and seconds per meeting and meetings over budget; failed, fallback and stopped meetings; F1 without fallback meetings.
+**Kept task list** (carry-forward). Task-state accuracy: synthetic agent 0.475, B2 0.447, B1 0.155; hand-written agent 0.863, B2 0.695, B1 0.526. Workload accuracy: synthetic agent 0.250, B2 0.267, B1 0.200; hand-written agent 0.556, B2 0.222, B1 0.222. On AMI every system keeps a wrong list (task-state accuracy 0).
+
+**Clarification** (agent). Synthetic, reset-to-gold: the agent asked about every change that needed a question (asking recall 1.000) and every question was resolved (1.000); asking precision 0.584, 0.80 questions per meeting. Carry-forward: recall 0.834, resolution 0.750, precision 0.584. Hand-written: recall 1.000, precision 0.500. On AMI it asked nothing.
+
+**Held-out, ablations** (reset-to-gold, pooled F1):
+
+| Group | Agent | A1 loop off | A2 search off | A3 clarification off |
+| --- | --- | --- | --- | --- |
+| Synthetic | 0.724 | 0.607 | 0.712 | 0.561 |
+| Hand-written | 0.857 | 0.818 | 0.857 | 0.818 |
+| AMI | 0.000 | 0.000 | 0.000 | 0.000 |
+
+Part of these differences does not come from the part that was switched off. Extraction is the same code in all four configurations, yet in the synthetic set it fell back to the B1 rules in two meetings of `test02` (meetings 1 and 4) in the ablation runs (A1: one of them, A2: one, A3: both) and in none of the full agent's reset runs. On the 8 synthetic meetings where no configuration fell back, pooled F1 is agent 0.696, A1 0.622, A2 0.750, A3 0.652. So, measured on the same meetings, the loop adds about 0.07 and clarification about 0.04, while search adds nothing (the agent without search is 0.05 higher). On the development set the three ablations were within about 0.02 of the full agent. The contract's rule (all meetings, fallbacks in the denominator) gives the table above; both views are reported.
+
+**Cost and failures.** Agent, synthetic, reset-to-gold: 5.7 model calls, 10,444 tokens and 41.6 seconds per meeting; B2 1 call, 3,583 tokens, 16.1 seconds. The largest meeting of any run used 10 calls, 28,917 tokens and 196 seconds, so no meeting with recorded usage went over the budget (25 calls, 40,000 tokens, 300 seconds). No meeting failed. Agent extraction fell back to the B1 rules in 2 of 10 synthetic meetings in carry-forward (in each repeat) and in none in reset-to-gold; in hand-written meeting 3 in both modes; in AMI meetings 2 and 3 in reset-to-gold. Without the fallback meetings the agent's pooled F1 is 0.550 (synthetic, carry-forward) and 0.857 (hand-written, carry-forward). Stopped cases (the loop's no-progress guard or a stale proposal, never the budget) count as missed: 10 per run in synthetic carry-forward and 6 in reset-to-gold.
+
+**AMI.** Every system scores 0 on the three AMI meetings. In this real design meeting the work is shared out implicitly, rarely as a named task with an owner and a date. B1 proposed titles that match no expected task; B2 proposed some of the right tasks one meeting after the key places them, which the per-meeting scorer counts as wrong. The result says the systems, as built and tuned on synthetic meetings, do not yet work on real speech of this kind; it is not a scoring fault.
+
+**Reading the results.** The agent is clearly better than the rule baseline everywhere but on AMI. It is not better than a single well-tuned prompt on the held-out synthetic set: B2 is slightly ahead in reset-to-gold (0.737 against 0.724) and clearly ahead in carry-forward (0.566 against 0.471), where two meetings in which the agent's extraction fell back cost it. On the hand-written meetings the agent is ahead in reset-to-gold (0.857 against 0.700) and equal in carry-forward, and it keeps a more correct task list (task-state 0.863 against 0.695). With one hand-written project these are differences of one or two changes. Compared with the development set (agent 0.798, B2 0.710 in reset-to-gold), the agent's lead over B2 did not hold on unseen synthetic meetings from another model family.
 
 **Development set, 16 December (code `391e639`, PR #41):** pooled change F1 carry-forward agent 0.672, B1 0.607, B2 0.676; reset-to-gold agent 0.781, B1 0.701, B2 0.710; reset-to-gold ablations A1 0.777, A2 0.773, A3 0.786 (`docs/extract_tuning.md`). **Final development run** (code `e5ca1f2`, PR #47, the same agent code as `main`; 16 December, one live run): carry-forward agent 0.721, B1 0.607, B2 0.676; reset-to-gold agent 0.798, B1 0.701, B2 0.710; reset-to-gold ablations A1 0.777, A2 0.802, A3 0.792, carry-forward A3 0.675. Asking recall rose from 0 to 0.500 (carry-forward) and 0.643 (reset-to-gold); asking precision is 0.329 and 0.456. Workload accuracy (carry-forward) agent 0.476, B1 0.409, B2 0.524. The first-pass development results are in `docs/evaluation.md`; the report gives both and says what changed between them.
 
-**Charts:** change F1 by system and group (bar = mean, line = range over repeats); F1 per project; ablations.
+**Charts:** change F1 by system and group; F1 per project; ablations (written by the test notebook; no range bars, as the repeats did not differ).
 
 ## Limitations
 
@@ -129,6 +147,9 @@ The test is small, so differences of a few F1 points between systems should be r
 
 - **Small held-out set.** 16 meetings in 4 projects; the hand-written and AMI groups have one project each, so they have no range across projects.
 - **Mostly synthetic data.** 45 of the 51 meetings in all sets were written by models from a plan; real meetings are messier. The AMI meetings are the one check against real speech.
+- **Repeats did not vary.** At temperature 0 the three repeats gave the same result, so they show the runs are reproducible but say nothing about how much the result would change with another sample of meetings; the ranges across projects are the only spread.
+- **Extraction fallback is uneven.** The same extraction fell back in some configurations and not others on the same meeting, which moves the ablation numbers by several points (see Results).
+- **No real speech handled.** All systems score 0 on the AMI meetings.
 - **Hand edits to the held-out key.** 5 lines of the synthetic meetings were written by a person, not the generator (3 of 36 items); every edit is recorded in the set's manifest.
 - **Simulated reviewer and coordinator.** Approvals and answers to clarification questions come from code that knows the key, not from people; an approval is not a correctness check.
 - **One model.** All model-based systems use `qwen3:8b`; results may differ with other models.
