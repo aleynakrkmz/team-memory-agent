@@ -9,19 +9,14 @@ import pytest
 from eval.compare import markdown, pass_table, repeats, rows, totals
 from eval.run_heldout import (
     assess_meeting,
-    audio_plan,
-    audio_quality,
     main,
     run_heldout,
     select_plan,
     text_plan,
-    tracks_for,
-    word_error_rate,
 )
 from tests.demo_support import ROOT
 
 DEMO = ROOT / "samples" / "demo"
-AUDIO = ROOT / "samples" / "audio_demo"
 
 
 def _write_run(folder: Path, *, project: str, configuration: str, mode: str, f1: float,
@@ -75,9 +70,6 @@ def test_text_plan_is_the_contract_matrix_and_ablations_stay_reset():
         ("b2", "reset", 3), ("b2", "carry", 3),
         ("agent_a1", "reset", 3), ("agent_a2", "reset", 3), ("agent_a3", "reset", 3),
     }
-    audio = {(s.configuration, s.mode) for s in audio_plan()}
-    assert audio == {("agent", "carry"), ("b1", "carry"), ("b2", "carry")}
-    assert {s.configuration for s in audio_plan(full=True)} == {s.configuration for s in text_plan()}
     assert [s.configuration for s in select_plan(text_plan(1), ["a1", "b1"])] == ["b1", "b1", "agent_a1"]
     with pytest.raises(ValueError):
         select_plan(text_plan(), ["nope"])
@@ -159,25 +151,6 @@ def test_budget_flags_a_meeting_over_five_minutes_and_does_not_invent_token_coun
     assert b1["calls"] == 0 and b1["tokens"] == 0 and b1["over_call_limit"] is False
 
 
-def test_word_error_rate_ignores_case_and_punctuation():
-    assert word_error_rate("Hello, world", "hello world") == 0.0
-    assert word_error_rate("a b c", "a c") == round(1 / 3, 3)
-    assert word_error_rate("", "hello") is None
-
-
-def test_tracks_are_the_per_speaker_folder_not_the_mixed_wav(tmp_path):
-    project = tmp_path / "proj"
-    (project / "audio").mkdir(parents=True)
-    (project / "audio" / "meeting_01.wav").write_bytes(b"")
-    assert tracks_for(project, {}, auto=True) is None
-    meeting = project / "audio" / "tracks" / "meeting_01"
-    meeting.mkdir(parents=True)
-    assert tracks_for(project, {}, auto=True) == project / "audio" / "tracks"
-    assert tracks_for(project, {}, auto=False) is None
-    explicit = {project.name: meeting}
-    assert tracks_for(project, explicit, auto=False) == meeting
-
-
 def test_runner_on_demo_b1_writes_compare_budget_and_resumes(tmp_path):
     out = tmp_path / "out"
     messages: list[str] = []
@@ -219,40 +192,6 @@ def test_a_missing_project_is_recorded_and_the_other_project_still_runs(tmp_path
     assert list((out / "text").rglob("scores.json"))
     compare = (out / "compare" / "text.md").read_text(encoding="utf-8")
     assert "demo" in compare
-
-
-def test_audio_condition_transcribes_tracks_then_scores_b1(tmp_path):
-    tracks = tmp_path / "tracks"
-    for name in ("meeting_01", "meeting_02"):
-        timing = json.loads((AUDIO / "audio" / f"{name}.timings.json").read_text(encoding="utf-8"))
-        folder = tracks / name
-        folder.mkdir(parents=True)
-        (folder / "timings.json").write_text(json.dumps(timing), encoding="utf-8")
-        for speaker in timing["voices"]:
-            (folder / f"{speaker}.wav").write_bytes(b"")
-
-    def transcribe(path: Path):
-        timing = json.loads((path.parent / "timings.json").read_text(encoding="utf-8"))
-        return [(row["start"], row["end"], row["text"]) for row in timing["lines"] if row["speaker"] == path.stem]
-
-    out = tmp_path / "out"
-    code = run_heldout(
-        [AUDIO], out, repeats=1, configs=["b1"], audio=True, tracks={"audio_demo": tracks},
-        transcribe=transcribe, say=lambda *_: None,
-    )
-    assert code == 0
-    quality = json.loads((out / "audio_quality" / "audio_demo.json").read_text(encoding="utf-8"))
-    assert quality["word_error_rate_mean"] == 0.0
-    assert quality["events_without_evidence"] == []
-    assert (out / "audio_projects" / "audio_demo" / "audio_condition.json").is_file()
-    audio_scores = list((out / "audio").rglob("scores.json"))
-    assert len(audio_scores) == 1  # B1 carry only
-    record = json.loads((audio_scores[0].parent / "run_record.json").read_text(encoding="utf-8"))
-    assert record["mode"] == "carry" and record["configuration"] == "b1"
-    text_scores = list((out / "text").rglob("scores.json"))
-    assert len(text_scores) == 2
-    # The mixed wav was not the tracks folder.
-    assert "meeting_01.wav" not in (out / "audio_projects" / "audio_demo" / "audio_condition.json").read_text()
 
 
 def test_compare_summary_adds_per_type_f1_and_near_miss_counts(tmp_path):
@@ -441,14 +380,15 @@ def test_cli_max_hours_defaults_to_thirty_and_rejects_a_negative(monkeypatch, tm
         main([str(DEMO), "--out", str(tmp_path / "c"), "--max-hours", "-1", "--repeats", "1", "--configs", "b1"])
 
 
-def test_cli_dry_plan_does_not_score_and_requires_a_name_for_several_tracks(tmp_path, capsys):
+def test_cli_dry_plan_does_not_score_and_has_no_audio_options(tmp_path, capsys):
     assert main([str(DEMO), "--out", str(tmp_path / "out"), "--dry-plan", "--repeats", "1", "--configs", "b1"]) == 0
     preview = json.loads(capsys.readouterr().out)
     assert preview[0]["text"] == [
         {"configuration": "b1", "mode": "reset", "repeats": 1},
         {"configuration": "b1", "mode": "carry", "repeats": 1},
     ]
-    assert preview[0]["audio"] == []
+    assert "audio" not in preview[0]
     assert not (tmp_path / "out").exists()
-    with pytest.raises(SystemExit):
-        main([str(DEMO), str(AUDIO), "--out", str(tmp_path), "--tracks", str(tmp_path / "tracks")])
+    for removed in ("--audio", "--tracks", "--audio-full"):   # the audio condition is eval/audio_run.py
+        with pytest.raises(SystemExit):
+            main([str(DEMO), "--out", str(tmp_path), removed])

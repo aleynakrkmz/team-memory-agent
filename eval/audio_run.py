@@ -15,7 +15,9 @@ For each project:
    `<out>/runs/<condition>/rep<k>/<run folder>`, as `eval/harness.py` writes it.
 4. **Summary**: `<out>/summary.md` and `summary.json`: change F1 per condition and system (mean and range over the
    repeats, as `eval/compare.py --repeats`), F1 per project, WER and events without evidence per project.
-   `<out>/environment.json` records the code commit and the package and model versions (contract field 7).
+   `<out>/environment.json` records the code commit and the package and model versions (contract field 7), and
+   the wall-clock seconds of every start: the contract's 30 hours are for the whole test run, so this time is
+   added to the held-out runner's (`eval/run_heldout.py`, transcript condition) when the budget is reported.
 
 The command can be run again after a stop: a step whose output is already there is skipped (a run is done when its
 folder has `scores.json`), so nothing is overwritten and nothing is run twice. `--skip-written` leaves out the
@@ -28,6 +30,7 @@ import json
 import platform
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from importlib import metadata
 from pathlib import Path
@@ -271,7 +274,16 @@ def _run(a, systems: tuple[str, ...]) -> int:
     if selected_matcher() == NOMIC:
         env["matcher"] = "nomic-embed-text"
     history = json.loads(env_file.read_text(encoding="utf-8")) if env_file.is_file() else []
-    env_file.write_text(json.dumps(history + [env], indent=2) + "\n", encoding="utf-8")   # one entry per start
+    started = time.monotonic()
+
+    def record_time(finished: bool = False) -> None:
+        """One entry per start, with its wall-clock seconds so far: the 30-hour cap of contract field 6 is for the
+        whole test run, so this time is added to the held-out runner's elapsed time."""
+        env["elapsed_seconds"] = round(time.monotonic() - started, 1)
+        env["finished"] = finished
+        env_file.write_text(json.dumps(history + [env], indent=2) + "\n", encoding="utf-8")
+
+    record_time()
     synth, transcribe = None, None
     projects = []
     for project in a.projects:
@@ -285,7 +297,11 @@ def _run(a, systems: tuple[str, ...]) -> int:
         run_project(project, a.out, systems=systems, n_repeats=a.repeats,
                     conditions=("audio",) if a.skip_written else CONDITIONS, synth=synth, transcribe=transcribe,
                     audio_from=a.audio_from, stt_label=f"faster-whisper {a.model}")
+        record_time()
     result = summarize(a.out, projects)
+    result["elapsed_seconds_all_starts"] = round(sum(e.get("elapsed_seconds") or 0 for e in history)
+                                                 + time.monotonic() - started, 1)
+    record_time(finished=True)
     (a.out / "summary.json").write_text(json.dumps(result, indent=2, default=str) + "\n", encoding="utf-8")
     (a.out / "summary.md").write_text(markdown(result), encoding="utf-8")
     print(markdown(result))

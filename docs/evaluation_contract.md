@@ -64,8 +64,8 @@ planned").
 - **Per-type F1 and near misses (field 4).** Per-type micro F1 is in each run's `report.md` and in `scores.json`
   under `change_f1.by_type`. A near miss is a row with result `wrong` (it already counts as one false positive
   and one missed change). Field problems, by field, are in `change_f1.field_problems` and in that same
-  `report.md`. The comparison summary (`eval/compare.py`, and `compare/text.md` / `compare/audio.md` from the
-  held-out runner) repeats per-type F1 and the near-miss counts (wrong rows, field problems). A value the run
+  `report.md`. The comparison summary (`eval/compare.py`, and `compare/text.md` from the held-out runner)
+  repeats per-type F1 and the near-miss counts (wrong rows, field problems). A value the run
   did not store is `not measured`, never zero.
 - **30-hour cap (field 6).** `eval/run_heldout.py --max-hours` stops the runner from starting new runs when
   wall-clock time reaches the cap. The default is 30 hours, the contract's whole-run limit. Elapsed time is the
@@ -78,8 +78,10 @@ planned").
   invocation with a higher cap or with `--max-hours 0`, and that choice is logged. The design's reduction rule
   is not applied inside the loop. The operator applies it with `--repeats` and `--configs`, and the manifest
   logs that command (`repeats`, `configs`, `plan`, `invocations`): ablations from 3 repeats to 1
-  (`--repeats 1 --configs a1,a2,a3`), the audio condition from 3 to 1
-  (`--repeats 1 --audio --configs agent,b2`), and B2 from 3 to 2 (`--repeats 2 --configs b2`). B1 stays one run.
+  (`--repeats 1 --configs a1,a2,a3`) and B2 from 3 to 2 (`--repeats 2 --configs b2`). B1 stays one run. The
+  audio condition has its own runner, `eval/audio_run.py` (decided on 16 December 2026: one path for the audio
+  condition, with the word error rate of `datagen/audio.py`); its cut from 3 to 1 is `--repeats 1`, and its
+  elapsed time (`environment.json`) counts against the same 30 hours.
 
 ## Decisions after the first-pass feedback (7 December 2026)
 
