@@ -1,0 +1,108 @@
+{
+  "project_id": "audio_stress",
+  "condition": "audio",
+  "stt": "faster-whisper small.en",
+  "meetings": [
+    {
+      "meeting": 1,
+      "original_lines": 7,
+      "audio_lines": 7,
+      "wer": {
+        "reference_words": 91,
+        "substitutions": 3,
+        "deletions": 0,
+        "insertions": 1,
+        "wer": 0.044
+      },
+      "wer_raw": {
+        "reference_words": 90,
+        "substitutions": 11,
+        "deletions": 4,
+        "insertions": 1,
+        "wer": 0.1778
+      },
+      "line_map": {
+        "L1": [
+          "L1"
+        ],
+        "L2": [
+          "L2"
+        ],
+        "L3": [
+          "L3"
+        ],
+        "L4": [
+          "L4"
+        ],
+        "L5": [
+          "L5"
+        ],
+        "L6": [
+          "L6"
+        ],
+        "L7": [
+          "L7"
+        ]
+      },
+      "events_without_evidence": []
+    },
+    {
+      "meeting": 2,
+      "original_lines": 7,
+      "audio_lines": 7,
+      "wer": {
+        "reference_words": 69,
+        "substitutions": 2,
+        "deletions": 1,
+        "insertions": 1,
+        "wer": 0.058
+      },
+      "wer_raw": {
+        "reference_words": 73,
+        "substitutions": 5,
+        "deletions": 3,
+        "insertions": 1,
+        "wer": 0.1233
+      },
+      "line_map": {
+        "L1": [
+          "L1"
+        ],
+        "L2": [
+          "L2"
+        ],
+        "L3": [
+          "L3"
+        ],
+        "L4": [
+          "L4"
+        ],
+        "L5": [
+          "L5"
+        ],
+        "L6": [
+          "L6"
+        ],
+        "L7": [
+          "L7"
+        ]
+      },
+      "events_without_evidence": []
+    }
+  ],
+  "wer": {
+    "reference_words": 160,
+    "substitutions": 5,
+    "deletions": 1,
+    "insertions": 2,
+    "wer": 0.05
+  },
+  "wer_raw": {
+    "reference_words": 163,
+    "substitutions": 16,
+    "deletions": 7,
+    "insertions": 2,
+    "wer": 0.1534
+  },
+  "events_without_evidence": 0
+}

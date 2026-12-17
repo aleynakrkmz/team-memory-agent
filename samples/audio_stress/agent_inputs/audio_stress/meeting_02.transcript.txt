@@ -1,0 +1,7 @@
+Ayşe: Quick updates, please.
+Çağrı: The API docs are done, I merged them yesterday.
+Şule: The sign-up page needs more time. Can I have until the 15th?
+Ayşe: Alright, the 15th for the sign-up page.
+Ayşe: İrem, the e-mail templates move to Çağrı, and you're on the follow-up survey.
+Çağrı: Fine, I'll take the e-mail templates.
+İrem: And I'll send the follow-up survey by the 21st. It costs $500 for 1,000 responses.

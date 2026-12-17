@@ -1,0 +1,7 @@
+Ayşe: Okay, um, let's start. We've got the sign-up page and the API docs to plan.
+Ayşe: Çağrı, can you take the API docs? I'd like them by the 4th.
+Çağrı: Sure, I'll finish the API docs by December 4th.
+Ayşe: Şule, the sign-up page is yours, due on the 9th.
+Şule: OK, I'll prioritise the sign-up page, colour scheme included.
+İrem: I can do the e-mail templates by 3pm on the 7th.
+Ayşe: Great, İrem owns the e-mail templates. About 120 users are waiting, that's roughly 50% of the beta.

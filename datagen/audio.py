@@ -39,6 +39,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.transcript import find_agent_inputs, load_meeting  # noqa: E402
+from datagen.normalize import normalize_words as _normalize  # noqa: E402
 
 SAMPLE_RATE = 24_000          # Kokoro's output rate
 GAP_SECONDS = 0.35            # silence between two lines
@@ -110,60 +111,12 @@ def remap_evidence(evidence: dict[str, list[int]], mapping: dict[str, list[str]]
 
 
 # ---------- word error rate (design §6.6: reported next to the change F1 of both conditions) ----------
-_UNITS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
-          "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
-_UNIT_ORD = ["zeroth", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
-             "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth",
-             "eighteenth", "nineteenth"]
-_TENS = {w: 10 * i for i, w in enumerate(["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy",
-                                          "eighty", "ninety"]) if w}
-_TENS_ORD = {w[:-1] + "ieth": n for w, n in _TENS.items()}           # twentieth, thirtieth, ...
-CARDINAL = {w: n for n, w in enumerate(_UNITS)} | _TENS
-ORDINAL = {w: n for n, w in enumerate(_UNIT_ORD)} | _TENS_ORD
-# Spellings that are the same word; whisper writes the second form for what Kokoro read from the first.
-SAME_WORD = {"okay": "ok"}
-
-
-def _canonical(tokens: list[str]) -> list[str]:
-    """Numbers to one form: "eleventh", "11th" and "11 th" -> "11th"; "twenty one" and "twenty-one" -> "21";
-    "twenty first" -> "21th" (every ordinal ends in "th" here). Then SAME_WORD. Applied to both sides alike."""
-    out: list[str] = []
-    i = 0
-    while i < len(tokens):
-        t = tokens[i]
-        nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
-        if t in _TENS and nxt in CARDINAL and CARDINAL[nxt] < 10:
-            out.append(str(_TENS[t] + CARDINAL[nxt]))
-            i += 2
-            continue
-        if t in _TENS and nxt in ORDINAL and ORDINAL[nxt] < 10:
-            out.append(f"{_TENS[t] + ORDINAL[nxt]}th")
-            i += 2
-            continue
-        if t.isdigit() and nxt in ("st", "nd", "rd", "th"):
-            out.append(f"{t}th")
-            i += 2
-            continue
-        m = re.fullmatch(r"(\d+)(st|nd|rd|th)", t)
-        if m:
-            out.append(f"{m.group(1)}th")
-        elif t in ORDINAL:
-            out.append(f"{ORDINAL[t]}th")
-        elif t in CARDINAL:
-            out.append(str(CARDINAL[t]))
-        else:
-            out.append(SAME_WORD.get(t, t))
-        i += 1
-    return out
-
-
 def normalize_words(text: str, canonical: bool = True) -> list[str]:
-    """Lower case, punctuation removed (an apostrophe inside a word is kept: "I'll"). With `canonical`, numbers
-    and a few spellings are put in one form (`_canonical`), so "the 7th" against "the seventh" or "Okay" against
-    "OK" is not counted as an error: the words were heard right and only written differently. Without it, every
-    such difference is a substitution (the raw WER, reported next to it)."""
-    tokens = re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)*", text.lower())
-    return _canonical(tokens) if canonical else tokens
+    """Words for the WER. With `canonical`, words that were heard right but can be written in more than one way
+    are put in one form (datagen/normalize.py: accents, contractions, compounds, acronyms, fillers, British and
+    American spelling, numbers, symbols), so "the 7th" against "the seventh" is not an error. Without it, every
+    such difference counts (the raw WER, reported next to it)."""
+    return _normalize(text, canonical)
 
 
 def edit_counts(ref: list[str], hyp: list[str]) -> tuple[int, int, int]:

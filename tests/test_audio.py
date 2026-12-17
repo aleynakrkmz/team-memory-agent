@@ -128,7 +128,8 @@ def test_words_are_split_into_lines_at_long_pauses():
 def test_words_are_normalized_before_counting():
     raw = normalize_words("Okay, Emre -- I'll do it by the seventh!", canonical=False)
     assert raw == ["okay", "emre", "i'll", "do", "it", "by", "the", "seventh"]
-    assert normalize_words("Okay, Emre -- I'll do it by the seventh!") == ["ok", "emre", "i'll", "do", "it", "by", "the", "7th"]
+    assert normalize_words("Okay, Emre -- I'll do it by the seventh!") == ["ok", "emre", "i", "will", "do", "it", "by",
+                                                                          "the", "7th"]
 
 
 def test_numbers_and_spellings_have_one_form():

@@ -7,8 +7,9 @@ mode) the task list after the meeting. The answer key is the project's scenario.
 to a gold task through `id_map` (seeded tasks keep their id; a task the system created is mapped when its create
 proposal is matched). A create proposal is matched to a create event of the same meeting by its description:
 the share of the shorter description's words that also appear in the other one (words as app.match tokenises
-them, with a plural folded to its singular: "settings" = "setting", "notes" = "note", "stories" = "story"), at
-least DESC_THRESHOLD. Matching is one-to-one and greedy by that share; ties are broken by order. The plural fold is
+them, after the written forms are put in one form, as for the word error rate: "Sign-up page" = "Signup page",
+"Log in screen" = "Login screen", "Phase two" = "Phase 2"; and with a plural folded to its singular: "settings" =
+"setting", "notes" = "note", "stories" = "story"), at least DESC_THRESHOLD. Matching is one-to-one and greedy by that share; ties are broken by order. The plural fold is
 the scorer's only: the system's own matching (app.match) is not changed by it.
 
 **Change F1 (primary).** A proposal is correct when its type, its gold task and the required fields are right:
@@ -34,6 +35,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from app.match.match import tokenize
+from datagen.normalize import normalize_words
 from app.schemas import ActionType, EvidenceSource, ProposedUpdate, TaskRecord
 
 DESC_THRESHOLD = 0.6     # fixed on the development material; see the module docstring
@@ -59,8 +61,15 @@ def singular(word: str) -> str:
     return word
 
 
+def title_words(text: str) -> set[str]:
+    """A task title's words for matching: written forms put in one form first (datagen/normalize.py: accents,
+    hyphens and compounds, "sign-up" = "signup" = "sign up", numbers, spellings), then app.match's words without
+    stop words, each plural folded to its singular."""
+    return {singular(w) for w in tokenize(" ".join(normalize_words(text)))}
+
+
 def desc_similarity(a: str, b: str) -> float:
-    ta, tb = {singular(w) for w in tokenize(a)}, {singular(w) for w in tokenize(b)}
+    ta, tb = title_words(a), title_words(b)
     if not ta or not tb:
         return 0.0
     return len(ta & tb) / min(len(ta), len(tb))
