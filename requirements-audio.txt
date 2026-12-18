@@ -11,6 +11,11 @@
 #   spaCy model en_core_web_sm and downloads it at first use when it is missing;
 #   that download can land outside the project environment (it did on Colab),
 #   so the model is pinned here as well.
+# - torch==2.15.0 (added 18 December 2026, after the held-out run): kokoro does
+#   not pin torch, and torch 2.16.0 (17 December 2026) removes torch.jit.script,
+#   which Kokoro needs through spaCy (curated_transformers); text to speech then
+#   fails with "module 'torch.jit' has no attribute 'script'". 2.15.0 is the
+#   version of every earlier check and of the held-out run.
 # The packages need Python 3.12 (kokoro 0.9.4 requires < 3.13). Colab's own
 # Python is 3.13: install into the project's .venv, as init_env.sh and
 # notebooks/colab_audio_condition.ipynb do (uv pip install --python .venv/bin/python).
@@ -19,5 +24,6 @@
 av==15.1.0
 faster-whisper==1.2.1
 kokoro==0.9.4
+torch==2.15.0
 soundfile
 en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
