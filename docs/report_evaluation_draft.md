@@ -145,6 +145,24 @@ Part of these differences does not come from the part that was switched off. Ext
 
 **Charts:** change F1 by system and group; F1 per project; ablations (written by the test notebook; no range bars, as the repeats did not differ).
 
+## What the results support
+
+Read with Lecture 13's five questions for placing a result:
+
+- **Claim.** On 10 unseen synthetic meetings from another model family and 3 hand-written meetings, the agent finds task changes clearly more accurately than fixed rules (B1) and about as accurately as one tuned prompt (B2). It does not handle real meetings (AMI).
+- **Evidence.** 16 held-out meetings, 66 expected changes, 4 projects. B2 and B1 were tuned on the development set with effort comparable to the agent's. Three repeats were identical at temperature 0, so the only spread is across projects.
+- **Validity.** The test set was sealed until the freeze and run once from the tag; the scoring rules were fixed before any result; no one who read held-out material changed prompts, rules or limits afterwards. The synthetic test meetings come from a different model family (gemma3) than the development set (mistral-nemo).
+- **Cost.** On the synthetic set (reset-to-gold) the agent uses 5.7 calls, 10,444 tokens and 41.6 seconds per meeting, B2 1 call, 3,583 tokens and 16.1 seconds: about three times the tokens for no gain in F1 there.
+- **Transfer.** The main limit is real speech: all three systems score 0 on AMI, so the result does not carry over to real meetings without new data and development.
+
+## Future work
+
+Following Lecture 13, each item names the technique, the behaviour it would change and the measurement needed before adoption.
+
+- **Routing and asking as measured decisions.** Whether a case goes to the agent (τ and the margin, never tuned) and whether the agent asks (asking precision 0.584 on the synthetic set) are decisions that can be measured. The next step is to tune them on a new development set, by rule or prompt first and a learned router only if those fall short, and to test on a new sealed set: change F1 on hard cases, asking precision and recall, and cost per meeting.
+- **Extraction that does not fall back.** Extraction fell back to the B1 rules in 2 of 10 synthetic meetings (carry-forward) and 2 of 3 AMI meetings (reset-to-gold); without the synthetic fallback meetings the agent's carry-forward F1 is 0.550 instead of 0.471. Measure the fallback rate per meeting before and after any change to extraction.
+- **Real meetings.** Develop on real meeting transcripts, with labels checked by a second person, and test on a new sealed set of real meetings; the AMI result is the baseline to beat.
+
 ## Limitations
 
 The test is small, so differences of a few F1 points between systems should be read with the ranges, not as a ranking.
