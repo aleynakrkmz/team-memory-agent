@@ -6,8 +6,8 @@ Kokoro turns each speaker's lines into a separate audio track, faster-whisper tr
 system runs on the transcribed text. The difference from the transcript condition of the same project is the
 cost of speech to text. Code: `datagen/audio.py`; tests (no models): `tests/test_audio.py`.
 
-**Status (12 December 2026): run end to end with the real models on a short sample project (below); not yet run
-on the held-out projects.**
+**Status (18 December 2026): run on the held-out synthetic projects from the freeze tag; results in
+`docs/heldout_audio_results.md`. Before that, run end to end with the real models on a short sample project (below).**
 
 ## First run with the real models: `samples/audio_demo`
 
