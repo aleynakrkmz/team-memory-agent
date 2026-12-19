@@ -91,6 +91,12 @@ Two install problems seen on macOS (12 December 2026):
 - Colab (checked 17 December 2026): Colab's own Python is 3.13, and Kokoro 0.9.4 needs Python 3.12, so install into
   the project's `.venv` (`uv sync`, then `uv pip install --python .venv/bin/python -r requirements-audio.txt`).
   A plain `uv pip install` on Colab goes to the system Python and `uv run` then cannot import the packages.
+- torch (found on the held-out run, 18 December 2026): Kokoro does not pin torch, and torch 2.16.0 (released
+  17 December) removes `torch.jit.script`, which Kokoro needs through spaCy (`curated_transformers`); text to speech
+  fails at start. `requirements-audio.txt` now pins `torch==2.15.0`, the version of every earlier check.
+- faster-whisper on a Colab GPU (same day): it needs `libcublas.so.12`, which the CUDA 13 build of torch does not
+  ship, so speech to text fails with `--device cuda`. The held-out run used `--device cpu` (int8, about 1 minute per
+  meeting on Colab); Kokoro still uses the GPU, since `--device` sets faster-whisper only.
 - The same tracks can give a transcript that differs by a word between machines: on `samples/audio_demo`, a Mac
   (ARM CPU) wrote "settings screen" where Colab (x86 CPU) wrote "setting screen", with the same pinned versions
   (WER 0.010 against 0.020). The committed `*_from_audio` transcripts were made on a Mac. Run every step of the
@@ -166,8 +172,10 @@ The audio is made once per project and every repeat of every system uses the sam
 Kokoro's output is not bit-identical from one run to the next (seen on `samples/audio_demo`, 16 December 2026:
 a second synthesis was heard as "setting screen" where the first was heard as "settings screen").
 
-On Colab: `notebooks/colab_audio_condition.ipynb` (GPU runtime; set `REF` to the freeze tag; upload the held-out
-synthetic set as a zip, checked against its manifest; outputs kept on Google Drive so a disconnect loses nothing).
+On Colab: `notebooks/colab_audio_condition.ipynb` (GPU runtime; `REF` is the freeze tag; the held-out synthetic set
+is decrypted from the repo with the password typed into a hidden prompt and checked against `SHA256SUMS.txt` and the
+manifest hash; Ollama 0.40.23 and torch 2.15.0, the model loaded once before the runs, faster-whisper on the CPU;
+outputs kept on Google Drive so a disconnect loses nothing).
 
 ## Plan (design §6.6)
 
