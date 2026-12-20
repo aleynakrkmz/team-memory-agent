@@ -151,3 +151,28 @@ def test_live_mode_script_has_the_outputs_panel(tmp_path):
     script = client.get("/live.js").text
     for marker in ("Team outputs", "/api/workload", "/api/owner?q=", "/api/notes", "Copy notes"):
         assert marker in script
+
+
+def test_notes_of_an_earlier_meeting_stay_available(tmp_path):
+    _, client = _client(tmp_path, transcriber=FakeTranscriber())
+    _first_meeting(client)
+    nxt = client.post("/api/meetings/next", json={"meeting_date": "2026-12-08"})
+    assert nxt.status_code == 200, nxt.text
+    meetings = {item["meeting_no"]: item for item in client.get("/api/session").json()["meetings"]}
+    assert meetings[1]["locked"] is True
+    assert meetings[2]["locked"] is False
+
+    assert client.get("/api/notes").status_code == 404
+    assert client.get("/api/notes", params={"meeting": 3}).status_code == 404
+    earlier = client.get("/api/notes", params={"meeting": 1}).json()
+    assert earlier["meeting_no"] == 1
+    assert earlier["meeting_date"] == "2026-12-01"
+    assert len(earlier["decisions"]) == 3
+    assert earlier["markdown"].startswith("# studio · meeting 01 · 2026-12-01")
+
+
+def test_live_mode_script_has_the_notes_meeting_picker(tmp_path):
+    _, client = _client(tmp_path, transcriber=FakeTranscriber())
+    script = client.get("/live.js").text
+    for marker in ('id="notes-meeting"', "/api/notes?meeting=", "savedMeetings", "(current)"):
+        assert marker in script
