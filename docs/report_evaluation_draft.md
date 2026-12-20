@@ -47,7 +47,7 @@ Each synthetic project has 5 weekly meetings (each held-out project has a team o
 
 - Development set: 5 of 134 items were doubtful; 2 were correct and 3 were changes missing from the key (2%). The key was not changed.
 - Held-out synthetic set: 33 of 36 items were consistent and 3 were not (a deadline said in the meeting but missing in the key, and two date changes worded in a misleading way). The key was kept as the generator's plan, and 5 meeting lines were rewritten by hand to match it, before any system was run. The checker model had passed all three.
-- AMI labels: a second team member checks them after the freeze, and the agreement is reported. \[Result to add.\]
+- AMI labels: a second team member checked them after the freeze, reading each meeting against the key. He agreed with 17 of the 18 expected changes. For one (meeting 1, technical functions design) he read the owner as left open, where the key gives Iain from his role. He also found two changes missing from the key: Rose preparing the next agenda (meeting 1) and the minutes being completed (meeting 2). No system proposed either, so the AMI scores do not depend on them. The key was not changed after the freeze.
 
 **Integrity.** Each set has a manifest with the SHA-256 of every file. The held-out synthetic set was committed encrypted, with only its seal readable, because the agent's prompts were still changing until the freeze; the password is shared after the freeze tag. The test run checks every seal before it starts.
 
