@@ -38,7 +38,7 @@ The full agent is the same loop with `--config agent` instead of `--config b1`. 
 
 ## Why BM25 stays
 
-The freeze is 17 December 2026. Held-out evaluation is 18–22 December. The contract freezes rules, prompts, limits and thresholds, with a git tag, before the first test run (`docs/evaluation_contract.md`). The system that tag names is the one that already ran on the development set. BM25 is that matcher. Switching the default the day before the freeze would make the held-out run a different system, with no development measurement of the new one and no time to retune the two routing numbers, which are on the BM25 scale.
+The freeze is 17 December 2026; the held-out run, planned for 18–22 December, ran on 17 December from the tag. The contract freezes rules, prompts, limits and thresholds, with a git tag, before the first test run (`docs/evaluation_contract.md`). The system that tag names is the one that already ran on the development set. BM25 is that matcher. Switching the default the day before the freeze would make the held-out run a different system, with no development measurement of the new one and no time to retune the two routing numbers, which are on the BM25 scale.
 
 Nomic adds a second Ollama model and an embedding call on every match. The Python package is already the one the chat client uses; the new piece is the model (`ollama pull nomic-embed-text`) and the requirement that Ollama be up. B1 is fixed rules and BM25, and a B1 run records no model call. Putting nomic on the default path would make B1 depend on Ollama. The default path does not.
 
