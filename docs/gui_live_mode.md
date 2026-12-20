@@ -52,6 +52,25 @@ that is not a team member's name to see the speaker menu ask for a choice.
 
 A meeting can be edited until you run it. The run saves that transcript into SQLite, and the lines stay as they were.
 
+## Team outputs
+
+The **Team outputs** panel under the task list holds the three outputs of design §3. All three are read-only:
+they are computed by code from the approved task list and the stored proposals, reviews and transcript lines
+(`app/web/outputs.py`), call no model, and write nothing. A proposal that is not approved is not part of them.
+
+- **Workload** (`GET /api/workload`): for each team member, the open tasks, how many are due within 7 days of the
+  current meeting's date, how many are overdue, and how many are done; open tasks with no owner are listed apart.
+  Effort hours are not recorded in the task list, so the view counts tasks and does not weight them.
+- **Who owns it?** (`GET /api/owner?q=…`): type a task (its title words or its id, such as `T2`) or a person's name
+  or alias. For a task, the answer is its current owner, due date and status, then every approved version with the
+  meeting, who approved it and the transcript lines it cites (and any stored answer to a clarification question).
+  For a person, it lists the tasks they own.
+- **Meeting notes (draft)** (`GET /api/notes?meeting=N`, default the current meeting): who spoke, the approved
+  decisions with the lines behind them, what was rejected or is not decided yet, open clarification questions, and
+  the open tasks per person. **Copy notes** copies the Markdown; nothing is sent. The design planned the notes as a
+  model call; they are written by code instead, because the prompts are frozen at `freeze-2026-12-17` and a template
+  cites exactly the lines the coordinator approved, with nothing added.
+
 ## Optional speech-to-text
 
 `faster-whisper` is not a project dependency. The server and `uv run pytest` work without it. The health check and the upload response say so, and the page tells you that typed lines still work.

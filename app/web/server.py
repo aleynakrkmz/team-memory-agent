@@ -22,6 +22,7 @@ from app.agent.config import resolve_agent_model
 from app.commit.commit import CommitError
 from app.store import StoreError
 from app.web.errors import ApiError
+from app.web.outputs import meeting_notes, who_owns, workload
 from app.web.review_api import decide, list_proposals
 from app.web.runner import RunManager
 from app.web.session import LiveSession, parse_date
@@ -263,6 +264,19 @@ def create_app(
     @app.get("/api/tasks")
     def tasks() -> dict[str, Any]:
         return {"tasks": session.tasks()}
+
+    # Read-only outputs (design §3): computed by code from the approved list, no model call.
+    @app.get("/api/workload")
+    def workload_view() -> dict[str, Any]:
+        return workload(session)
+
+    @app.get("/api/owner")
+    def owner(q: str = "") -> dict[str, Any]:
+        return who_owns(session, q)
+
+    @app.get("/api/notes")
+    def notes(meeting: int | None = None) -> dict[str, Any]:
+        return meeting_notes(session, meeting)
 
     if GUI_DIR.is_dir():
         app.mount("/", StaticFiles(directory=str(GUI_DIR), html=True), name="gui")

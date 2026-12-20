@@ -21,6 +21,10 @@
   // Speaker tracks waiting to be transcribed: { key, file, url, speaker, guessed, seconds }
   let pendingTracks = [];
   let tracksBusy = false;
+  // Read-only outputs (design §3), computed by the server from the approved list.
+  let load = null;
+  let notes = null;
+  let ownerAnswer = null;
   const TRACK_TYPES = [".wav", ".mp3", ".m4a"];
 
   const $ = (id) => document.getElementById(id);
@@ -103,6 +107,7 @@
     }
     session = next;
     proposals = session.ready ? await api("/api/proposals") : { proposals: [] };
+    await refreshOutputs();
     render();
     if (session.run && session.run.status === "running") {
       if (listening !== session.run.run_id) traceLines = [];
@@ -163,6 +168,7 @@
     root.innerHTML = liveHtml();
     paintTrace();
     bindLive();
+    bindOutputs();
   }
 
   function setupHtml() {
@@ -210,6 +216,27 @@
         button.closest(".member").remove();
       };
     });
+  }
+
+  async function refreshOutputs() {
+    load = null;
+    notes = null;
+    if (!session || !session.ready) {
+      ownerAnswer = null;
+      return;
+    }
+    try {
+      load = await api("/api/workload");
+    } catch {
+      load = null;
+    }
+    if (session.locked) {
+      try {
+        notes = await api("/api/notes");
+      } catch {
+        notes = null;
+      }
+    }
   }
 
   function liveHtml() {
@@ -282,7 +309,99 @@
         <div id="proposals">${(proposals.proposals || []).map(proposalHtml).join("") || '<p class="meta">No proposals yet. Run the agent after the transcript has lines.</p>'}</div>
         <h2 style="margin-top:18px">Task list</h2>
         <div class="grid">${session.tasks.length ? session.tasks.map(taskHtml).join("") : '<p class="meta">No committed tasks yet.</p>'}</div>
+      </section>
+      ${outputsHtml()}`;
+  }
+
+  function outputsHtml() {
+    return `
+      <section class="panel" id="outputs">
+        <h2>Team outputs</h2>
+        <p class="meta">Read-only. Computed by code from the approved task list; no model call, nothing is changed.</p>
+        <h3>Workload</h3>
+        ${workloadHtml()}
+        <h3 style="margin-top:18px">Who owns it?</h3>
+        <form id="owner-form" class="tools">
+          <input id="owner-q" class="grow" placeholder="A task (login page, T2) or a person (Ayşe)" value="${esc(ownerAnswer ? ownerAnswer.query : "")}" aria-label="Task or person">
+          <button type="submit">Ask</button>
+        </form>
+        <div id="owner-answer">${ownerHtml()}</div>
+        <h3 style="margin-top:18px">Meeting notes (draft)</h3>
+        ${notesHtml()}
       </section>`;
+  }
+
+  function workloadHtml() {
+    if (!load) return '<p class="meta">No workload yet.</p>';
+    const rows = load.people.map((person) => {
+      const list = person.tasks.map((task) => `${esc(task.task_id)} ${esc(task.description)}${task.due_date ? " · due " + esc(task.due_date) : ""}`).join("<br>");
+      return `<tr><td><b>${esc(person.name)}</b><br><span class="meta">${esc(person.role || "")}</span></td><td>${person.open}</td><td>${person.due_soon}</td><td>${person.overdue}</td><td>${person.done}</td><td>${list || '<span class="meta">none</span>'}</td></tr>`;
+    }).join("");
+    const unassigned = load.unassigned.length
+      ? `<p class="warn">No owner: ${load.unassigned.map((task) => esc(task.task_id + " " + task.description)).join("; ")}</p>`
+      : "";
+    return `<div style="overflow-x:auto"><table class="load"><thead><tr><th>Person</th><th>Open</th><th>Due in ${load.due_soon_days} days</th><th>Overdue</th><th>Done</th><th>Open tasks</th></tr></thead><tbody>${rows}</tbody></table></div>${unassigned}<p class="meta">As of ${esc(load.as_of)}. ${esc(load.note)}</p>`;
+  }
+
+  function lineQuoteHtml(line) {
+    return `<div class="quote"><small>M${line.meeting_no} ${esc(line.utterance_id)} · ${esc(line.speaker)}</small>${esc(line.text)}</div>`;
+  }
+
+  function ownerHtml() {
+    const answer = ownerAnswer;
+    if (!answer) return "";
+    if (answer.error) return `<p class="warn">${esc(answer.error)}</p>`;
+    if (answer.kind === "none") return `<p class="meta">${esc(answer.message)}</p>`;
+    if (answer.kind === "person") {
+      const open = answer.open.map((task) => `<li>${esc(task.task_id)} ${esc(task.description)}${task.due_date ? " · due " + esc(task.due_date) : ""}</li>`).join("");
+      const closed = answer.closed.length ? `<p class="meta">Also ${answer.closed.length} closed task${answer.closed.length === 1 ? "" : "s"}.</p>` : "";
+      return `<div class="tile"><b>${esc(answer.person)} owns ${answer.open.length} open task${answer.open.length === 1 ? "" : "s"}</b>${open ? `<ul>${open}</ul>` : ""}${closed}</div>`;
+    }
+    return answer.tasks.map(({ task, history }) => {
+      const now = task.owner ? `${esc(task.owner)} owns it` : "Nobody owns it";
+      const steps = history.map((step) => {
+        const what = step.source === "seed" ? "set up" : esc(step.action || "change");
+        const who = step.approved_by ? ` · approved by ${esc(step.approved_by)}` : "";
+        const where = step.meeting_no ? `meeting ${step.meeting_no}` : "before the first meeting";
+        const answers = step.answers.map((a) => `<div class="quote"><small>${esc(a.clarification_id)} · ${esc(a.answered_by)}</small>${esc(a.answer)}</div>`).join("");
+        return `<div style="margin-top:8px"><span class="meta">v${step.version} · ${where} · ${what}${who} · owner ${esc(step.owner || "none")}${step.due_date ? " · due " + esc(step.due_date) : ""} · ${esc(step.status)}</span>${step.lines.map(lineQuoteHtml).join("")}${answers}</div>`;
+      }).join("");
+      return `<article class="tile"><small>${esc(task.task_id)} · v${task.version} · ${esc(task.status)}</small><b>${esc(task.description)}: ${now}${task.due_date ? ", due " + esc(task.due_date) : ""}</b>${steps}</article>`;
+    }).join("");
+  }
+
+  function notesHtml() {
+    if (!session.locked) return '<p class="meta">Run the agent first; the notes come from the saved meeting and its approved changes.</p>';
+    if (!notes) return '<p class="meta">No notes yet.</p>';
+    return `<pre class="cmd notes" id="notes-text">${esc(notes.markdown)}</pre><div class="tools"><button type="button" id="notes-copy">Copy notes</button><span class="meta" id="notes-state">${notes.pending.length ? notes.pending.length + " proposal" + (notes.pending.length === 1 ? "" : "s") + " not decided yet." : "Draft only; nothing is sent."}</span></div>`;
+  }
+
+  function bindOutputs() {
+    const form = $("owner-form");
+    if (form) {
+      form.onsubmit = async (event) => {
+        event.preventDefault();
+        const q = $("owner-q").value.trim();
+        if (!q) return;
+        try {
+          ownerAnswer = await api("/api/owner?q=" + encodeURIComponent(q));
+        } catch (error) {
+          ownerAnswer = { query: q, error: error.message };
+        }
+        $("owner-answer").innerHTML = ownerHtml();
+      };
+    }
+    const copy = $("notes-copy");
+    if (copy) {
+      copy.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(notes.markdown);
+          $("notes-state").textContent = "Copied.";
+        } catch {
+          $("notes-state").textContent = "Copy failed; select the text and copy it.";
+        }
+      };
+    }
   }
 
   function recordingHtml(rec) {
