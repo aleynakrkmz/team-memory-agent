@@ -122,7 +122,6 @@ def create_app(
     def upload_clip(
         file: UploadFile = File(...),
         speaker: str = Form(...),
-        source: str = Form("upload"),
     ) -> dict[str, Any]:
         engine = _require_transcriber(app)
         filename = Path(file.filename or "recording.webm").name
@@ -130,8 +129,6 @@ def create_app(
         if suffix not in CLIP_SUFFIXES:
             allowed = ", ".join(sorted(CLIP_SUFFIXES))
             raise ApiError(400, "bad_audio", f"Upload a {allowed} file. {filename} is not one of those.")
-        if source not in {"microphone", "upload"}:
-            source = "upload"
         chosen = session.canonical_speaker(speaker, filename=filename)
         data = file.file.read()
         if not data:
@@ -151,7 +148,7 @@ def create_app(
                     "filename": filename,
                     "path": relative,
                     "speaker": chosen,
-                    "source": source,
+                    "source": "upload",
                 }
             ],
             rows_from_segments(segments),
