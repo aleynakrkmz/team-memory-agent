@@ -117,13 +117,26 @@ Each one is fixed here before the freeze tag; the tag is placed only after the t
   3 x 3 x 16 = 144 meeting-runs, about 2 hours. If the 30-hour budget is at risk, the reduction rule in the
   departures above applies first, via `--repeats` and `--configs`, and the runner stops at `--max-hours`
   (default 30): ablations 3 repeats to 1, audio 3 to 1, B2 3 to 2. Dates in brackets are proposed and are fixed once the team
-  agrees them. The 16 December development run of code `391e639` is in the status table. PR #47 changed asking after that run; the final development measurement of current `main` is still to do.
+  agrees them. The 16 December development run of code `391e639` is in the status table. PR #47 changed asking after that run; the final development measurement (code `e5ca1f2`, the same agent code as the freeze tag) is in the status table.
 
-## Before the first test run
+## Before the first test run (all done)
 
-1. Run what is marked "not yet" above on the development set, or record why it is dropped.
+1. Run what is marked "not yet" above on the development set, or record why it is dropped. Done: nothing is
+   left as "not yet"; the routing thresholds were never tuned and stay at their starting values.
 2. Generate the held-out set (2 projects with gemma3:12b and the test name and task lists), check and freeze its
-   key; add the 3 hand-written and 3 AMI meetings.
+   key; add the 3 hand-written and 3 AMI meetings. Done; the synthetic set was committed encrypted with its seal.
 3. Freeze rules, prompts, limits and thresholds with a git tag; from then on nothing in `prompts/`, `config/`,
-   `eval/b1.py` or `app/baseline/` changes.
-4. Run every planned comparison on the held-out set and report all of them, whichever way they come out.
+   `eval/b1.py` or `app/baseline/` changes. Done: tag `freeze-2026-12-17` (commit `41b3988`).
+4. Run every planned comparison on the held-out set and report all of them, whichever way they come out. Done,
+   see below.
+
+## Held-out run (17 December 2026)
+
+Every planned comparison ran once from the tag: agent, B1 and B2 in both modes and A1-A3 in reset-to-gold, three
+repeats each (B1 once), 92 runs, no failed meeting, the three repeats identical row by row. The audio condition
+ran on 18 December. The AMI labels were checked by a second team member after the freeze (17 of 18 agreed). The
+WS3 lead hand-checked 30 committed proposals (20 supported, 5 partly, 5 not supported). Results:
+`docs/heldout_results.md`, `docs/heldout_audio_results.md`, `docs/report_evaluation_draft.md`.
+
+After the run, read-only Live Mode views (workload, "who owns it?", draft meeting notes; PR #69) were added by
+code with no model call. They are outside the evaluated system and change no number above.

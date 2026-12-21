@@ -222,6 +222,20 @@ The held-out run (every system and mode the contract names, then the comparison 
 
 See [docs/evaluation.md](docs/evaluation.md).
 
+## Results
+
+Held-out set, 17 December 2026, code `freeze-2026-12-17`, `qwen3:8b`; pooled change F1, identical over three repeats:
+
+| Group | Mode | Agent | B1 rules | B2 one prompt |
+| --- | --- | --- | --- | --- |
+| Synthetic (10 meetings) | carry-forward | 0.471 | 0.157 | 0.566 |
+| Synthetic | reset-to-gold | 0.724 | 0.231 | 0.737 |
+| Hand-written (3 meetings) | carry-forward | 0.700 | 0.300 | 0.700 |
+| Hand-written | reset-to-gold | 0.857 | 0.600 | 0.700 |
+| AMI (3 real meetings) | both | 0.000 | 0.000 | 0.000 |
+
+The agent beats the rules everywhere but AMI; on the synthetic set it is close to a tuned single prompt in reset-to-gold and behind it in carry-forward. Full tables, ablations and limits: [docs/heldout_results.md](docs/heldout_results.md) and [docs/report_evaluation_draft.md](docs/report_evaluation_draft.md).
+
 ## Docs
 
 - [docs/storage.md](docs/storage.md): the append-only SQLite store, its rules, and `--db`
@@ -234,6 +248,13 @@ See [docs/evaluation.md](docs/evaluation.md).
 - [docs/demo_run.md](docs/demo_run.md): results on demo meetings 1–3 and what changed
 - [docs/model_selection.md](docs/model_selection.md): how the models were chosen
 - [docs/tracing.md](docs/tracing.md): live execution traces, the trace viewer, and the no-progress guard
+- [docs/gui_live_mode.md](docs/gui_live_mode.md): the Live Mode interface
+- [docs/heldout_runbook.md](docs/heldout_runbook.md): how the held-out run is started from the freeze tag
+- [docs/heldout_results.md](docs/heldout_results.md): all held-out tables (17 December 2026)
+- [docs/audio_condition.md](docs/audio_condition.md) and [docs/heldout_audio_results.md](docs/heldout_audio_results.md): the audio condition and its held-out results
+- [docs/report_evaluation_draft.md](docs/report_evaluation_draft.md): the evaluation section of the final report
+- [docs/risk_assessment.md](docs/risk_assessment.md): threat model, attacks, execution layer and residual risks
+- [docs/extract_tuning.md](docs/extract_tuning.md), [docs/b2_tuning.md](docs/b2_tuning.md), [docs/matcher_bm25_vs_nomic.md](docs/matcher_bm25_vs_nomic.md): development-set tuning and experiments
 
 
 

@@ -1,5 +1,7 @@
 # Demo run: meetings 1–3
 
+This file records an early demo on the sample project. Later results are in `docs/evaluation.md` (development set) and `docs/heldout_results.md` (held-out set).
+
 Date: 25 Nov 2026. Model `qwen3:8b` through Ollama, thinking off,
 temperature 0, 32k context, 120 s per call. Apple M5, 24 GB.
 
@@ -58,8 +60,8 @@ All three new tasks proposed: Login page (Ayşe, 6 Nov), Database schema
 - A deadline change can come out as `assign`, and the agent cannot fix the
   action.
 - When the new owner is named in a later line, extraction leaves it empty.
-- Validate, review and commit are not built yet, so approved changes do not
-  update the task list.
+- Validate, review and commit were not built at the time of this demo; they
+  were added later (`docs/review_and_commit.md`).
 
 ## Reproduce
 
