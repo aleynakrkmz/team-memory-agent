@@ -637,3 +637,51 @@ def test_live_mode_script_has_the_delete_buttons(tmp_path):
     script = client.get("/live.js").text
     for marker in ("data-line-delete", "data-rec-delete", 'method: "DELETE"'):
         assert marker in script
+
+
+def _import(client: TestClient, text: str):
+    return client.post("/api/transcript/import", json={"text": text})
+
+
+def test_a_pasted_transcript_becomes_draft_lines(tmp_path):
+    _, client = _client(tmp_path, whisper="off")
+    _setup(client)
+    _add(client, "Can", "Hello.")
+    done = _import(client, "\ufeffZeynep: Ayşe, can you build the login page?\r\n\r\n  Ayse :  Yes, by 10:30.  \n")
+    assert done.status_code == 200, done.text
+    assert done.json()["lines_added"] == 2
+    assert [(line["id"], line["speaker"], line["text"]) for line in done.json()["lines"]] == [
+        ("L1", "Can", "Hello."),
+        ("L2", "Zeynep", "Ayşe, can you build the login page?"),
+        ("L3", "Ayşe", "Yes, by 10:30."),
+    ]
+
+
+def test_a_transcript_with_bad_lines_adds_nothing_and_names_them(tmp_path):
+    _, client = _client(tmp_path)
+    _setup(client)
+    refused = _import(client, "Zeynep: Hi.\nBob: Hello.\nno speaker here\n")
+    assert refused.status_code == 400
+    message = refused.json()["message"]
+    assert "Line 2: Bob is not on this team." in message
+    assert "Line 3: no speaker." in message
+    assert client.get("/api/session").json()["lines"] == []
+    many = _import(client, "\n".join(f"Guest{n}: hi" for n in range(9))).json()["message"]
+    assert "and 4 more" in many
+    assert _import(client, " \n\n").json()["error"] == "empty_transcript"
+
+
+def test_an_imported_transcript_runs_and_then_the_meeting_is_closed(tmp_path):
+    _, client = _client(tmp_path)
+    _setup(client)
+    _import(client, "\n".join(f"{speaker}: {text}" for speaker, text in MEETING_ONE))
+    _wait(client, client.post("/api/runs", json={"system": "b1"}).json()["run_id"])
+    assert len(client.get("/api/proposals").json()["proposals"]) == 3
+    assert _import(client, "Zeynep: One more.").status_code == 409
+
+
+def test_live_mode_script_has_the_transcript_import(tmp_path):
+    _, client = _client(tmp_path)
+    script = client.get("/live.js").text
+    for marker in ("import-form", "/api/transcript/import", "windows-1254"):
+        assert marker in script

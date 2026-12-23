@@ -20,6 +20,8 @@
   // Speaker tracks waiting to be transcribed: { key, file, url, speaker, guessed, seconds }
   let pendingTracks = [];
   let tracksBusy = false;
+  // Text in the paste box that has not been added yet; kept across page updates.
+  let transcriptDraft = "";
   // Read-only outputs (design §3), computed by the server from the approved list.
   let load = null;
   let notes = null;
@@ -301,6 +303,7 @@
           <input id="new-text" class="grow" placeholder="Add a line" ${locked ? "disabled" : ""}>
           <button type="submit" class="primary" ${locked ? "disabled" : ""}>Add line</button>
         </form>
+        ${locked ? "" : importHtml()}
       </section>
       <section class="panel">
         <h2>Run agent</h2>
@@ -445,6 +448,71 @@
     }
   }
 
+  function importHtml() {
+    return `
+        <form id="import-form" class="stack" style="margin-top:18px">
+          <h3>Paste or upload a transcript</h3>
+          <p class="meta">One line per turn, as <b>Speaker: text</b>. Names must match the team. A .txt file fills the box first, so you can check it before you add it.</p>
+          <textarea id="import-text" rows="5" aria-label="Transcript text" placeholder="${esc(`${session.coordinator}: Quick updates please.`)}">${esc(transcriptDraft)}</textarea>
+          <p class="warn import-error" id="import-error" role="alert" hidden></p>
+          <div class="tools">
+            <button type="submit" class="primary">Add transcript</button>
+            <button type="button" id="import-choose">Choose .txt file</button>
+            <input id="import-file" type="file" accept=".txt,text/plain" hidden>
+          </div>
+        </form>`;
+  }
+
+  // UTF-8, or the Turkish Windows encoding that Notepad's "ANSI" option writes.
+  function decodeText(buffer) {
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+    } catch {
+      return new TextDecoder("windows-1254").decode(buffer);
+    }
+  }
+
+  function bindImport() {
+    const form = $("import-form");
+    if (!form) return;
+    const box = $("import-text");
+    const file = $("import-file");
+    const problem = (text) => {
+      $("import-error").textContent = text;
+      $("import-error").hidden = !text;
+    };
+    const load = async (chosen) => {
+      if (!chosen) return;
+      if (!/\.txt$/i.test(chosen.name)) return problem(`${chosen.name} is not a .txt file.`);
+      transcriptDraft = decodeText(await chosen.arrayBuffer());
+      box.value = transcriptDraft;
+      problem("");
+    };
+    box.oninput = () => { transcriptDraft = box.value; };
+    box.ondragover = (event) => event.preventDefault();
+    box.ondrop = (event) => {
+      if (!event.dataTransfer || !event.dataTransfer.files.length) return;
+      event.preventDefault();
+      load(event.dataTransfer.files[0]);
+    };
+    $("import-choose").onclick = () => file.click();
+    file.onchange = async () => { await load(file.files[0]); file.value = ""; };
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      try {
+        await api("/api/transcript/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: box.value }),
+        });
+        transcriptDraft = "";
+        await refreshAll();
+      } catch (error) {
+        problem(error.message);
+      }
+    };
+  }
+
   function recordingHtml(rec) {
     const who = rec.speaker ? `${rec.speaker} · ` : "";
     // Only the current meeting can change, and only until its run.
@@ -542,6 +610,7 @@
         }
       };
     });
+    bindImport();
     $("line-form").onsubmit = async (event) => {
       event.preventDefault();
       try {

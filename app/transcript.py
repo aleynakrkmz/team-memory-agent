@@ -13,7 +13,7 @@ from pathlib import Path
 
 from app.schemas import MeetingTranscript, TeamProfile, Utterance
 
-_LINE = re.compile(r"^([^:]{1,80}):\s*(.+)$")
+SPEAKER_LINE = re.compile(r"^([^:]{1,80}):\s*(.+)$")
 
 
 def parse_speaker_transcript(text: str) -> list[Utterance]:
@@ -22,7 +22,7 @@ def parse_speaker_transcript(text: str) -> list[Utterance]:
     for line_no, raw in enumerate(text.splitlines(), start=1):
         if not raw.strip():
             raise ValueError(f"line {line_no}: empty line")
-        match = _LINE.match(raw.strip())
+        match = SPEAKER_LINE.match(raw.strip())
         if not match:
             raise ValueError(f"line {line_no}: expected 'Speaker: text'")
         utterances.append(

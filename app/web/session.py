@@ -22,7 +22,12 @@ from pydantic import ValidationError
 
 from app.schemas import MeetingTranscript, TeamMember, TeamProfile, Utterance
 from app.store import MemoryStore, StoreError
+from app.transcript import SPEAKER_LINE
 from app.web.errors import ApiError
+
+
+# How many bad lines of a pasted transcript one refusal lists.
+SHOWN_PROBLEMS = 5
 
 
 def _blank_meeting(day: date) -> dict[str, Any]:
@@ -196,6 +201,44 @@ class LiveSession:
             self._save()
             lines = [dict(line) for line in slot["lines"]]
         return {"lines": lines}
+
+    def import_transcript(self, text: str) -> dict[str, Any]:
+        """Append a whole `Speaker: text` transcript to the draft, in the format of the project files.
+
+        Blank lines are skipped. All lines or none are added: a line without a speaker, or with a name that is
+        not a team member's name or alias, refuses the import and is listed with its line number.
+        """
+        team = self.team()
+        rows, problems = [], []
+        for number, raw in enumerate(text.splitlines(), start=1):
+            line = " ".join(raw.replace("\ufeff", "").split())
+            if not line:
+                continue
+            match = SPEAKER_LINE.match(line)
+            speaker = team.canonical_member(match.group(1).strip()) if match else None
+            if speaker is not None:
+                rows.append((speaker, match.group(2).strip()))
+            elif match:
+                problems.append(f"Line {number}: {match.group(1).strip()} is not on this team.")
+            else:
+                problems.append(f"Line {number}: no speaker. Write it as Speaker: text.")
+        if problems:
+            shown = problems[:SHOWN_PROBLEMS]
+            if len(problems) > len(shown):
+                shown.append(f"… and {len(problems) - len(shown)} more.")
+            names = ", ".join(member.name for member in team.members)
+            raise ApiError(400, "bad_transcript", "\n".join(["Nothing was added.", *shown, f"Team: {names}."]))
+        if not rows:
+            raise ApiError(400, "empty_transcript", "Paste or choose a transcript first, one Speaker: text per line.")
+        with self._lock:
+            slot = self._mutable()
+            for speaker, said in rows:
+                slot["lines"].append(
+                    {"id": f"L{len(slot['lines']) + 1}", "speaker": speaker, "text": said, "start_ms": None}
+                )
+            self._save()
+            lines = [dict(line) for line in slot["lines"]]
+        return {"lines_added": len(rows), "lines": lines}
 
     def edit_line(self, line_id: str, *, speaker: str | None = None, text: str | None = None) -> dict[str, Any]:
         canonical = self.canonical_speaker(speaker) if speaker is not None else None
