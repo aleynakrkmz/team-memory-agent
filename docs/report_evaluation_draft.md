@@ -86,7 +86,7 @@ The held-out set is run once, from a frozen version of the code, with every plan
 
 **Order of work.**
 
-1. 13 December: last changes to the agent (extraction rules, ablation switches). \[Owner: WS2\]
+1. Up to 16 December: last changes to the agent (extraction, PR #41; owner questions, PR #47; ablation switches). Owner: WS2.
 2. 16 December: full run on the development set (all systems, 3 repeats, ablations).
 3. 17 December: freeze. Rules, prompts, limits and thresholds are fixed with a git tag; nothing in `prompts/`, `config/`, `eval/b1.py` or `app/baseline/` changes after it. The held-out password is shared.
 4. 17 December: held-out run from the tag (six notebook parts, 92 runs); all results reported.
