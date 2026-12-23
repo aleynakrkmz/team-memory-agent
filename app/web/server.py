@@ -119,6 +119,10 @@ def create_app(
             text=None if "text" not in body else str(body.get("text") or ""),
         )
 
+    @app.delete("/api/transcript/lines/{line_id}")
+    def delete_line(line_id: str) -> dict[str, Any]:
+        return session.delete_line(line_id)
+
     @app.post("/api/audio/clip")
     def upload_clip(
         file: UploadFile = File(...),
@@ -134,6 +138,7 @@ def create_app(
         data = file.file.read()
         if not data:
             raise ApiError(400, "empty_audio", "That audio file is empty.")
+        session.refuse_duplicate_audio(filename, data)
         recording_id, relative, dest = session.allocate_audio(suffix)
         dest.write_bytes(data)
         try:
@@ -178,6 +183,7 @@ def create_app(
                 data = upload.file.read()
                 if not data:
                     raise ApiError(400, "empty_audio", f"{filename} is empty.")
+                session.refuse_duplicate_audio(filename, data)
                 recording_id, relative, dest = session.allocate_audio(suffix)
                 dest.write_bytes(data)
                 saved.append(dest)
@@ -203,6 +209,10 @@ def create_app(
         rec, path = session.recording_file(recording_id)
         media = MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
         return FileResponse(path, media_type=media, filename=rec["filename"], content_disposition_type="inline")
+
+    @app.delete("/api/audio/{recording_id}")
+    def delete_audio(recording_id: str) -> dict[str, Any]:
+        return session.delete_recording(recording_id)
 
     @app.post("/api/runs")
     def start_run(body: dict[str, Any]) -> dict[str, Any]:

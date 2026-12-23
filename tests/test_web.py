@@ -557,3 +557,83 @@ def test_blocked_approve_needs_an_explicit_yes(tmp_path):
     assert "explicit override" in event["detail"]
     assert "rule2" in event["detail"]
     assert event["validation_status"] == "blocked"
+
+
+def _tracks(client: TestClient, files: dict[str, bytes]):
+    names = [name.split(".")[0] for name in files]
+    return client.post(
+        "/api/audio/tracks",
+        files=[("files", (name, data, "audio/wav")) for name, data in files.items()],
+        data={"speakers": json.dumps(names)},
+    )
+
+
+def test_a_draft_line_can_be_deleted_and_the_rest_are_renumbered(tmp_path):
+    _, client = _client(tmp_path)
+    _setup(client)
+    for text in ("One.", "Two.", "Three."):
+        _add(client, "Can", text)
+    left = client.delete("/api/transcript/lines/L2").json()["lines"]
+    assert [(line["id"], line["text"]) for line in left] == [("L1", "One."), ("L2", "Three.")]
+    assert _add(client, "Can", "Four.")["lines"][-1]["id"] == "L3"
+    assert client.delete("/api/transcript/lines/L9").status_code == 404
+
+
+def test_deleting_a_recording_takes_its_file_and_its_lines(tmp_path):
+    fake = FakeTranscriber({b"z": [(0.0, 1.0, "Can, the schema?"), (4.0, 5.0, "Thanks.")], b"c": [(2.0, 3.0, "Done.")]})
+    _, client = _client(tmp_path, transcriber=fake)
+    _setup(client)
+    body = _tracks(client, {"Zeynep.wav": b"z", "Can.wav": b"c"}).json()
+    assert [line["text"] for line in body["lines"]] == ["Can, the schema?", "Done.", "Thanks."]
+    _add(client, "Can", "Typed by hand.")
+    can = next(rec for rec in body["recordings"] if rec["speaker"] == "Can")
+    gone = client.delete(can["url"])
+    assert gone.status_code == 200, gone.text
+    assert gone.json()["lines_deleted"] == 1
+    assert [(line["id"], line["text"]) for line in gone.json()["lines"]] == [
+        ("L1", "Can, the schema?"), ("L2", "Thanks."), ("L3", "Typed by hand."),
+    ]
+    assert client.get(can["url"]).status_code == 404
+    assert [path.is_file() for path in fake.paths] == [True, False]
+    assert [rec["speaker"] for rec in client.get("/api/session").json()["recordings"]] == ["Zeynep"]
+    assert client.delete(can["url"]).status_code == 404
+
+
+def test_the_same_audio_twice_is_refused_until_the_first_is_deleted(tmp_path):
+    fake = FakeTranscriber({b"c": [(0.0, 1.0, "Done.")]})
+    _, client = _client(tmp_path, transcriber=fake)
+    _setup(client)
+    first = _tracks(client, {"Can.wav": b"c"}).json()
+    for again in (
+        _tracks(client, {"Can.wav": b"c"}),
+        client.post("/api/audio/clip", files={"file": ("copy.wav", b"c", "audio/wav")}, data={"speaker": "Can"}),
+    ):
+        assert again.status_code == 409, again.text
+        assert "already in this meeting" in again.json()["message"]
+    assert len(fake.paths) == 1
+    assert len(client.get("/api/session").json()["lines"]) == 1
+    client.delete(first["recordings"][0]["url"])
+    assert _tracks(client, {"Can.wav": b"c"}).status_code == 200
+
+
+def test_nothing_can_be_deleted_after_the_run(tmp_path):
+    fake = FakeTranscriber({b"c": [(0.0, 1.0, "I'll write the project report.")]})
+    _, client = _client(tmp_path, transcriber=fake)
+    _setup(client)
+    url = _tracks(client, {"Can.wav": b"c"}).json()["recordings"][0]["url"]
+    _wait(client, client.post("/api/runs", json={"system": "b1"}).json()["run_id"])
+    for path in ("/api/transcript/lines/L1", url):
+        refused = client.delete(path)
+        assert refused.status_code == 409
+        assert refused.json()["error"] == "locked"
+    assert client.get(url).status_code == 200
+    client.post("/api/meetings/next", json={"meeting_date": "2026-12-08"})
+    assert client.delete(url).status_code == 404
+    assert client.get(url).status_code == 200
+
+
+def test_live_mode_script_has_the_delete_buttons(tmp_path):
+    _, client = _client(tmp_path)
+    script = client.get("/live.js").text
+    for marker in ("data-line-delete", "data-rec-delete", 'method: "DELETE"'):
+        assert marker in script
