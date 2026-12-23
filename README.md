@@ -251,6 +251,9 @@ The agent beats the rules everywhere but AMI; on the synthetic set it is close t
 - [docs/gui_live_mode.md](docs/gui_live_mode.md): the Live Mode interface
 - [docs/heldout_runbook.md](docs/heldout_runbook.md): how the held-out run is started from the freeze tag
 - [docs/heldout_results.md](docs/heldout_results.md): all held-out tables (17 December 2026)
+- [docs/heldout_rows/](docs/heldout_rows/): the held-out per-case rows behind those tables
+- [docs/design_review_second_pass.md](docs/design_review_second_pass.md): what changed since the design document, and the second Agent Design Review pass
+- [docs/files_written.md](docs/files_written.md): every file the system writes, its identifier, owner and cleanup rule
 - [docs/audio_condition.md](docs/audio_condition.md) and [docs/heldout_audio_results.md](docs/heldout_audio_results.md): the audio condition and its held-out results
 - [docs/report_evaluation_draft.md](docs/report_evaluation_draft.md): the evaluation section of the final report
 - [docs/risk_assessment.md](docs/risk_assessment.md): threat model, attacks, execution layer and residual risks

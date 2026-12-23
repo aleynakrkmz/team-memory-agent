@@ -1,0 +1,13 @@
+meeting,event_id,gold_task,expected,proposal_index,proposed,action,result,problems,supported,committed
+1,E1,T1,create T1 'Room booking form' owner=Yasemin due=2027-01-08,0,create new 'Room booking form' owner=Yasemin due=2027-01-08,create,correct,,True,True
+1,E2,T2,create T2 'Booking API' owner=Yusuf due=2027-01-15,1,create new 'Booking API' owner=Yusuf due=2027-01-15,create,correct,,True,True
+1,E3,T3,create T3 'Usage statistics export' owner=Kemal due=None,2,create new 'Usage statistics export' owner=Kemal due=None,create,correct,,True,True
+1,E4,T4,create T4 'Screen reader check' owner=None due=None,3,create new 'Screen reader check' owner=None due=None,create,correct,,True,True
+2,E7,T3,assign T3 'Usage statistics export' owner=Nehir,0,assign T3 'Usage statistics export' owner=Nehir,assign,correct,,True,True
+2,E8,T5,create T5 'Overdue reminder emails' owner=Yusuf due=2027-01-26,1,create new 'Reminder emails for bookings that run past their slot' owner=Yusuf due=2027-01-26,create,correct,,True,True
+2,E5,T1,complete T1 'Room booking form',,,complete,missed,,,
+2,E6,T2,set_due_date T2 'Booking API' due=2027-01-31,,,set_due_date,missed,,,
+3,E9,T2,complete T2 'Booking API',0,cancel T2 'Booking API',complete,wrong,"type cancel, expected complete",True,True
+3,E11,T6,create T6 'Opening hours page' owner=Yasemin due=2027-01-29,1,create new 'opening hours page' owner=Yasemin due=2027-01-29,create,correct,,True,True
+3,E10,T5,cancel T5 'Overdue reminder emails',,,cancel,missed,,,
+3,E12,T4,assign T4 'Screen reader check' owner=Nehir,,,assign,missed,,,
