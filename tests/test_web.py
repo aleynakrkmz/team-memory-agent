@@ -117,6 +117,16 @@ def test_static_gui_is_served(tmp_path):
     assert "data-confirm-error" in script.text
 
 
+def test_live_mode_has_no_browser_microphone(tmp_path):
+    """Audio comes in as uploaded files only; the browser microphone was removed."""
+    _, client = _client(tmp_path)
+    script = client.get("/live.js").text
+    for gone in ("getUserMedia", "MediaRecorder", "rec-btn", "mic-speaker", "Browser microphone"):
+        assert gone not in script
+    for kept in ('id="clip-form"', 'id="track-zone"'):
+        assert kept in script
+
+
 def test_health_reports_ollama_and_whisper(tmp_path):
     _, auto = _client(tmp_path)
     health = auto.get("/api/health")
@@ -185,19 +195,27 @@ def test_single_file_upload_transcribes_with_the_chosen_speaker(tmp_path):
     _setup(client)
     response = client.post(
         "/api/audio/clip",
-        files={"file": ("note.webm", b"mic-bytes", "audio/webm")},
-        data={"speaker": "Ayşe", "source": "microphone"},
+        files={"file": ("note.webm", b"clip-bytes", "audio/webm")},
+        data={"speaker": "Ayşe"},
     )
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["lines_added"] == 1
     assert body["lines"][0]["speaker"] == "Ayşe"
     assert body["lines"][0]["text"] == "hello from the recording"
-    assert body["recording"]["source"] == "microphone"
+    assert body["recording"]["source"] == "upload"
     audio = client.get(body["recording"]["url"])
     assert audio.status_code == 200
-    assert audio.content == b"mic-bytes"
+    assert audio.content == b"clip-bytes"
     assert fake.paths and fake.paths[0].is_file()
+    # The browser microphone was removed: an old client's source is ignored and stored as an upload.
+    old = client.post(
+        "/api/audio/clip",
+        files={"file": ("old.webm", b"old-bytes", "audio/webm")},
+        data={"speaker": "Can", "source": "microphone"},
+    )
+    assert old.status_code == 200, old.text
+    assert old.json()["recording"]["source"] == "upload"
     rejected = client.post(
         "/api/audio/clip",
         files={"file": ("notes.txt", b"nope", "text/plain")},

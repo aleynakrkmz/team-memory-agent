@@ -17,7 +17,6 @@
   let traceLines = [];
   let shownMeeting = null;
   let listening = null;
-  let recording = null;
   // Speaker tracks waiting to be transcribed: { key, file, url, speaker, guessed, seconds }
   let pendingTracks = [];
   let tracksBusy = false;
@@ -275,11 +274,6 @@
       <section class="panel">
         <h2>Audio</h2>
         <div class="stack">
-          <div class="tools">
-            <button type="button" id="rec-btn" ${locked ? "disabled" : ""}>Record</button>
-            <select id="mic-speaker" aria-label="Microphone speaker">${speakerOptions(session.members[0] && session.members[0].name)}</select>
-            <span class="meta" id="rec-state">Browser microphone</span>
-          </div>
           <form id="clip-form" class="tools">
             <input id="clip-file" type="file" accept=".wav,.mp3,.webm,.m4a,.ogg,audio/*" ${locked ? "disabled" : ""}>
             <select id="clip-speaker" aria-label="Upload speaker">${speakerOptions(session.members[0] && session.members[0].name)}</select>
@@ -523,7 +517,6 @@
         fail(error);
       }
     };
-    $("rec-btn").onclick = toggleRecording;
     $("clip-form").onsubmit = async (event) => {
       event.preventDefault();
       const file = $("clip-file").files[0];
@@ -531,7 +524,6 @@
       const data = new FormData();
       data.append("file", file);
       data.append("speaker", $("clip-speaker").value);
-      data.append("source", "upload");
       await sendAudio("/api/audio/clip", data);
     };
     bindTracks();
@@ -800,48 +792,6 @@
     const node = $("live-error");
     if (!node) return;
     node.textContent = error && error.message ? error.message : String(error || "");
-  }
-
-  async function toggleRecording() {
-    if (recording) {
-      recording.recorder.stop();
-      return;
-    }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      fail(new Error("This browser has no microphone API. Upload a file or type the line."));
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg"].find((type) => window.MediaRecorder && MediaRecorder.isTypeSupported(type));
-      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
-      const chunks = [];
-      recorder.ondataavailable = (event) => {
-        if (event.data && event.data.size) chunks.push(event.data);
-      };
-      recorder.onstop = async () => {
-        stream.getTracks().forEach((track) => track.stop());
-        recording = null;
-        const type = recorder.mimeType || "audio/webm";
-        const extension = type.includes("ogg") ? "ogg" : "webm";
-        const blob = new Blob(chunks, { type });
-        const data = new FormData();
-        data.append("file", blob, `recording.${extension}`);
-        data.append("speaker", $("mic-speaker").value);
-        data.append("source", "microphone");
-        const state = $("rec-state");
-        if (state) state.textContent = "Browser microphone";
-        const button = $("rec-btn");
-        if (button) button.textContent = "Record";
-        await sendAudio("/api/audio/clip", data);
-      };
-      recording = { recorder, stream };
-      recorder.start();
-      $("rec-btn").textContent = "Stop";
-      $("rec-state").textContent = "Recording…";
-    } catch (error) {
-      fail(new Error(error.message || "The microphone could not be opened. Upload a file or type the line."));
-    }
   }
 
   function listen(runId) {
