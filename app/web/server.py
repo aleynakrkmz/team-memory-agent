@@ -111,6 +111,10 @@ def create_app(
     def add_line(body: dict[str, Any]) -> dict[str, Any]:
         return session.add_line(str(body.get("speaker") or ""), str(body.get("text") or ""))
 
+    @app.post("/api/transcript/import")
+    def import_transcript(body: dict[str, Any]) -> dict[str, Any]:
+        return session.import_transcript(str(body.get("text") or ""))
+
     @app.patch("/api/transcript/lines/{line_id}")
     def edit_line(line_id: str, body: dict[str, Any]) -> dict[str, Any]:
         return session.edit_line(
