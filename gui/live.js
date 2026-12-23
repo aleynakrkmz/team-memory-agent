@@ -447,12 +447,17 @@
 
   function recordingHtml(rec) {
     const who = rec.speaker ? `${rec.speaker} · ` : "";
-    return `<div class="clip"><div><b>${esc(rec.filename)}</b><span class="meta">${esc(who)}${esc(rec.source)} · meeting ${rec.meeting_no}</span></div><audio controls preload="none" src="${esc(rec.url)}"></audio></div>`;
+    // Only the current meeting can change, and only until its run.
+    const open = rec.meeting_no === session.meeting_no && !session.locked;
+    const count = session.lines.filter((line) => line.recording_id === rec.id).length;
+    const confirm = count ? `Delete with its ${count} line${count === 1 ? "" : "s"}?` : "Delete for good?";
+    const remove = open ? `<button type="button" data-rec-delete="${esc(rec.id)}" data-confirm-text="${esc(confirm)}" aria-label="Delete recording ${esc(rec.filename)}">Delete</button>` : "";
+    return `<div class="clip"><div><b>${esc(rec.filename)}</b><span class="meta">${esc(who)}${esc(rec.source)} · meeting ${rec.meeting_no}</span></div><div class="clip-end"><audio controls preload="none" src="${esc(rec.url)}"></audio>${remove}</div></div>`;
   }
 
   function lineHtml(line) {
     const locked = session.locked ? "disabled" : "";
-    return `<div class="t-line" data-id="${esc(line.id)}"><b>${esc(line.id)}</b><select data-speaker ${locked}>${speakerOptions(line.speaker)}</select><input data-text value="${esc(line.text)}" ${locked}><button type="button" data-save ${locked}>Save</button></div>`;
+    return `<div class="t-line" data-id="${esc(line.id)}"><b>${esc(line.id)}</b><select data-speaker ${locked}>${speakerOptions(line.speaker)}</select><input data-text value="${esc(line.text)}" ${locked}><div class="line-end"><button type="button" data-save ${locked}>Save</button>${session.locked ? "" : `<button type="button" data-line-delete data-confirm-text="Sure?" aria-label="Delete line ${esc(line.id)}">Delete</button>`}</div></div>`;
   }
 
   function blockedReason(validation) {
@@ -485,7 +490,40 @@
     return `<div class="tile"><small>${esc(task.task_id)}</small><b>${esc(task.description)}</b><span class="meta">${esc(bits)}</span></div>`;
   }
 
+  // Two clicks: the first one asks on the button itself, the second one deletes.
+  function bindDelete(button, path) {
+    let timer = null;
+    button.onclick = async () => {
+      if (!timer) {
+        button.textContent = button.dataset.confirmText;
+        button.classList.add("danger");
+        timer = setTimeout(() => {
+          timer = null;
+          button.textContent = "Delete";
+          button.classList.remove("danger");
+        }, 4000);
+        return;
+      }
+      clearTimeout(timer);
+      timer = null;
+      button.disabled = true;
+      try {
+        await api(path, { method: "DELETE" });
+        await refreshAll();
+      } catch (error) {
+        button.disabled = false;
+        fail(error);
+      }
+    };
+  }
+
   function bindLive() {
+    document.querySelectorAll("[data-line-delete]").forEach((button) => {
+      bindDelete(button, "/api/transcript/lines/" + encodeURIComponent(button.closest(".t-line").dataset.id));
+    });
+    document.querySelectorAll("[data-rec-delete]").forEach((button) => {
+      bindDelete(button, "/api/audio/" + encodeURIComponent(button.dataset.recDelete));
+    });
     document.querySelectorAll("[data-save]").forEach((button) => {
       button.onclick = async () => {
         const row = button.closest(".t-line");
@@ -765,6 +803,9 @@
         tracksBusy = false;
         paintTracks();
         fail(error);
+        // The page's error line is far above this form, so say it next to the button too.
+        const state = $("track-state");
+        if (state) state.textContent = error.message;
       }
     };
     paintTracks();

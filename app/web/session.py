@@ -9,6 +9,7 @@ the lines. Draft text and audio paths sit in a sidecar next to the database
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import uuid
@@ -212,6 +213,56 @@ class LiveSession:
             lines = [dict(line) for line in slot["lines"]]
         return {"lines": lines}
 
+    def delete_line(self, line_id: str) -> dict[str, Any]:
+        """Remove one draft line. The lines after it move up, so ids stay L1, L2, ... without gaps."""
+        with self._lock:
+            slot = self._mutable()
+            kept = [line for line in slot["lines"] if line["id"] != line_id]
+            if len(kept) == len(slot["lines"]):
+                raise ApiError(404, "unknown_line", f"This meeting has no line {line_id}.")
+            slot["lines"] = _renumber(kept)
+            self._save()
+            lines = [dict(line) for line in slot["lines"]]
+        return {"lines": lines}
+
+    def delete_recording(self, recording_id: str) -> dict[str, Any]:
+        """Remove a recording of the current draft meeting, its audio file, and the lines it produced."""
+        with self._lock:
+            slot = self._mutable()
+            rec = next((item for item in slot["recordings"] if item["id"] == recording_id), None)
+            if rec is None:
+                raise ApiError(404, "unknown_audio", "That recording is not in the current meeting.")
+            before = len(slot["lines"])
+            slot["recordings"] = [item for item in slot["recordings"] if item["id"] != recording_id]
+            slot["lines"] = _renumber([line for line in slot["lines"] if line.get("recording_id") != recording_id])
+            self._save()
+            path = self._audio_path(rec)
+            if path is not None:
+                path.unlink(missing_ok=True)
+            lines = [dict(line) for line in slot["lines"]]
+        return {"lines": lines, "lines_deleted": before - len(lines)}
+
+    def refuse_duplicate_audio(self, filename: str, data: bytes) -> None:
+        """The same audio twice would double its lines, so a file already in this meeting is refused."""
+        digest = hashlib.sha256(data).digest()
+        with self._lock:
+            for rec in self._mutable()["recordings"]:
+                path = self._audio_path(rec)
+                if path is None or path.stat().st_size != len(data):
+                    continue
+                if hashlib.sha256(path.read_bytes()).digest() == digest:
+                    raise ApiError(
+                        409,
+                        "duplicate_audio",
+                        f"{filename} is already in this meeting (as {rec['filename']}). "
+                        "Delete that recording first if you want to add it again.",
+                    )
+
+    def _audio_path(self, rec: dict[str, Any]) -> Path | None:
+        """The stored file of a recording, or None when it is missing or outside the audio folder."""
+        path = (self.audio_root / rec["path"]).resolve()
+        return path if path.is_relative_to(self.audio_root.resolve()) and path.is_file() else None
+
     def allocate_audio(self, suffix: str) -> tuple[str, str, Path]:
         with self._lock:
             self._mutable()
@@ -227,7 +278,13 @@ class LiveSession:
         recordings: list[dict[str, Any]],
         rows: list[dict[str, Any]],
     ) -> dict[str, Any]:
-        """Append transcript rows and remember the audio files. One save."""
+        """Append transcript rows and remember the audio files. One save.
+
+        Each row keeps the id of its recording, so deleting a recording can take its lines with it. Rows are
+        matched to files by speaker; if two files of one upload share a speaker, their rows stay unlinked.
+        """
+        speakers = [rec.get("speaker") for rec in recordings]
+        source = {rec.get("speaker"): rec["id"] for rec in recordings if speakers.count(rec.get("speaker")) == 1}
         with self._lock:
             slot = self._mutable()
             meeting_no = int(self.state["current_meeting"])
@@ -250,6 +307,7 @@ class LiveSession:
                         "speaker": row["speaker"],
                         "text": row["text"],
                         "start_ms": row.get("start_ms"),
+                        "recording_id": source.get(row["speaker"]),
                     }
                 )
             self._save()
@@ -278,9 +336,8 @@ class LiveSession:
                 for rec in slot.get("recordings") or []:
                     if rec["id"] != recording_id:
                         continue
-                    path = (self.audio_root / rec["path"]).resolve()
-                    root = self.audio_root.resolve()
-                    if not path.is_relative_to(root) or not path.is_file():
+                    path = self._audio_path(rec)
+                    if path is None:
                         break
                     return rec, path
         raise ApiError(404, "unknown_audio", "That recording is not in this session.")
@@ -465,6 +522,10 @@ def _store_team(store: MemoryStore, team: TeamProfile) -> None:
         current = None
     if current != team:
         store.add_team_profile(team)
+
+
+def _renumber(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [dict(line, id=f"L{number}") for number, line in enumerate(lines, start=1)]
 
 
 def _line_text(text: str | None) -> str:
