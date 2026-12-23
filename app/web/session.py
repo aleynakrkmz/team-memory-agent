@@ -14,7 +14,7 @@ import json
 import threading
 import uuid
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -42,6 +42,35 @@ def _empty_state() -> dict[str, Any]:
         "meetings": {},
         "deferred": {},
     }
+
+
+def saved_projects(db: Path) -> list[dict[str, Any]]:
+    """The projects next to `db`, newest first: one database with its sidecar each."""
+    found = []
+    for sidecar in db.parent.glob("*.live.json"):
+        name = sidecar.name.removesuffix(".live.json")
+        path = db.with_name(f"{name}{db.suffix}")
+        try:
+            state = json.loads(sidecar.read_text(encoding="utf-8"))
+            project_id = state["team"]["project_id"]
+            meeting_no = int(state["current_meeting"])
+            changed = sidecar.stat().st_mtime
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if path.is_file():
+            found.append((changed, {"name": name, "project_id": project_id, "meeting_no": meeting_no}))
+    return [item for _, item in sorted(found, key=lambda pair: pair[0], reverse=True)]
+
+
+def new_project_path(db: Path) -> Path:
+    """An unused database path next to `db`. The file is only created when a team is saved."""
+    stamp = datetime.now().strftime("project-%Y%m%d-%H%M%S")
+    path = db.with_name(f"{stamp}{db.suffix}")
+    number = 2
+    while path.exists() or path.with_suffix(".live.json").exists():
+        path = db.with_name(f"{stamp}-{number}{db.suffix}")
+        number += 1
+    return path
 
 
 class LiveSession:

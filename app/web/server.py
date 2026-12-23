@@ -25,7 +25,7 @@ from app.web.errors import ApiError
 from app.web.outputs import meeting_notes, who_owns, workload
 from app.web.review_api import decide, list_proposals
 from app.web.runner import RunManager
-from app.web.session import LiveSession, parse_date
+from app.web.session import LiveSession, new_project_path, parse_date, saved_projects
 from app.web.transcribe import (
     CLIP_SUFFIXES,
     MEDIA_TYPES,
@@ -89,6 +89,29 @@ def create_app(
     def get_session() -> dict[str, Any]:
         return _session_body(app)
 
+    @app.get("/api/projects")
+    def projects() -> dict[str, Any]:
+        return {"current": session.db.stem, "projects": saved_projects(session.db)}
+
+    @app.post("/api/projects/open")
+    def open_project(body: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Show another saved project, or a new empty one when no name is given. Nothing is deleted."""
+        nonlocal session, runs
+        name = (body or {}).get("name")
+        if session.is_running():
+            raise ApiError(409, "busy", "The agent is running. Wait for it to finish.")
+        if name is None:
+            target = new_project_path(session.db)
+        elif str(name) in {item["name"] for item in saved_projects(session.db)}:
+            target = session.db.with_name(f"{name}{session.db.suffix}")
+        else:
+            raise ApiError(404, "unknown_project", "That project is not in this folder.")
+        session = LiveSession(target)
+        runs = RunManager(session, client=client)
+        app.state.session = session
+        app.state.runs = runs
+        return _session_body(app)
+
     @app.post("/api/session")
     def post_session(body: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(body, dict):
@@ -132,18 +155,19 @@ def create_app(
         file: UploadFile = File(...),
         speaker: str = Form(...),
     ) -> dict[str, Any]:
+        here = session  # transcribing takes a while; the lines belong to the project it started in
         engine = _require_transcriber(app)
         filename = Path(file.filename or "recording.webm").name
         suffix = Path(filename).suffix.lower()
         if suffix not in CLIP_SUFFIXES:
             allowed = ", ".join(sorted(CLIP_SUFFIXES))
             raise ApiError(400, "bad_audio", f"Upload a {allowed} file. {filename} is not one of those.")
-        chosen = session.canonical_speaker(speaker, filename=filename)
+        chosen = here.canonical_speaker(speaker, filename=filename)
         data = file.file.read()
         if not data:
             raise ApiError(400, "empty_audio", "That audio file is empty.")
-        session.refuse_duplicate_audio(filename, data)
-        recording_id, relative, dest = session.allocate_audio(suffix)
+        here.refuse_duplicate_audio(filename, data)
+        recording_id, relative, dest = here.allocate_audio(suffix)
         dest.write_bytes(data)
         try:
             raw = _transcribe(engine, dest)
@@ -151,7 +175,7 @@ def create_app(
             dest.unlink(missing_ok=True)
             raise
         segments = [Segment(chosen, start, end, text) for start, end, text in raw]
-        return session.commit_audio(
+        return here.commit_audio(
             [
                 {
                     "id": recording_id,
@@ -169,6 +193,7 @@ def create_app(
         files: list[UploadFile] = File(...),
         speakers: str = Form(""),
     ) -> dict[str, Any]:
+        here = session  # transcribing takes a while; the lines belong to the project it started in
         engine = _require_transcriber(app)
         if not files:
             raise ApiError(400, "bad_audio", "Choose at least one speaker track (.wav, .mp3 or .m4a).")
@@ -183,12 +208,12 @@ def create_app(
                 if suffix not in TRACK_SUFFIXES:
                     allowed = ", ".join(sorted(TRACK_SUFFIXES))
                     raise ApiError(400, "bad_audio", f"Speaker tracks must be {allowed} files. {filename} is not.")
-                chosen = session.canonical_speaker(label, filename=filename)
+                chosen = here.canonical_speaker(label, filename=filename)
                 data = upload.file.read()
                 if not data:
                     raise ApiError(400, "empty_audio", f"{filename} is empty.")
-                session.refuse_duplicate_audio(filename, data)
-                recording_id, relative, dest = session.allocate_audio(suffix)
+                here.refuse_duplicate_audio(filename, data)
+                recording_id, relative, dest = here.allocate_audio(suffix)
                 dest.write_bytes(data)
                 saved.append(dest)
                 raw = _transcribe(engine, dest)
@@ -202,7 +227,7 @@ def create_app(
                         "source": "tracks",
                     }
                 )
-            return session.commit_audio(recordings, rows_from_segments(segments))
+            return here.commit_audio(recordings, rows_from_segments(segments))
         except Exception:
             for path in saved:
                 path.unlink(missing_ok=True)
