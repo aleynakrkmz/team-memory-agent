@@ -24,6 +24,8 @@
   // Read-only outputs (design §3), computed by the server from the approved list.
   let load = null;
   let notes = null;
+  // The meeting whose notes are shown; null follows the current meeting.
+  let notesMeeting = null;
   let ownerAnswer = null;
   const TRACK_TYPES = [".wav", ".mp3", ".m4a"];
 
@@ -104,6 +106,7 @@
     if (next.meeting_no !== shownMeeting) {
       traceLines = [];
       shownMeeting = next.meeting_no;
+      notesMeeting = null;
     }
     session = next;
     proposals = session.ready ? await api("/api/proposals") : { proposals: [] };
@@ -230,13 +233,28 @@
     } catch {
       load = null;
     }
-    if (session.locked) {
+    const meeting = notesTarget();
+    if (meeting !== null) {
       try {
-        notes = await api("/api/notes");
+        notes = await api("/api/notes?meeting=" + meeting);
       } catch {
         notes = null;
       }
     }
+  }
+
+  // Meetings that have notes: the saved ones (a meeting is saved when its run starts).
+  function savedMeetings() {
+    return (session.meetings || []).filter((meeting) => meeting.locked);
+  }
+
+  // The chosen meeting if it is saved; else the current meeting if saved; else the last saved one.
+  function notesTarget() {
+    const saved = savedMeetings().map((meeting) => meeting.meeting_no);
+    if (!saved.length) return null;
+    if (notesMeeting !== null && saved.includes(notesMeeting)) return notesMeeting;
+    if (saved.includes(session.meeting_no)) return session.meeting_no;
+    return saved[saved.length - 1];
   }
 
   function liveHtml() {
@@ -326,8 +344,8 @@
           <button type="submit">Ask</button>
         </form>
         <div id="owner-answer">${ownerHtml()}</div>
-        <h3 style="margin-top:18px">Meeting notes (draft)</h3>
-        ${notesHtml()}
+        <div class="tools" style="margin-top:18px; align-items:center"><h3 style="margin:0">Meeting notes (draft)</h3>${notesPickerHtml()}</div>
+        <div id="notes-box">${notesHtml()}</div>
       </section>`;
   }
 
@@ -370,8 +388,19 @@
     }).join("");
   }
 
+  function notesPickerHtml() {
+    const saved = savedMeetings();
+    if (!saved.length) return "";
+    const chosen = notesTarget();
+    const options = saved.map((meeting) => {
+      const label = `Meeting ${String(meeting.meeting_no).padStart(2, "0")} · ${meeting.meeting_date}${meeting.meeting_no === session.meeting_no ? " (current)" : ""}`;
+      return `<option value="${meeting.meeting_no}"${meeting.meeting_no === chosen ? " selected" : ""}>${esc(label)}</option>`;
+    }).join("");
+    return `<select id="notes-meeting" aria-label="Meeting for the notes">${options}</select>`;
+  }
+
   function notesHtml() {
-    if (!session.locked) return '<p class="meta">Run the agent first; the notes come from the saved meeting and its approved changes.</p>';
+    if (!savedMeetings().length) return '<p class="meta">Run the agent first; the notes come from the saved meeting and its approved changes.</p>';
     if (!notes) return '<p class="meta">No notes yet.</p>';
     return `<pre class="cmd notes" id="notes-text">${esc(notes.markdown)}</pre><div class="tools"><button type="button" id="notes-copy">Copy notes</button><span class="meta" id="notes-state">${notes.pending.length ? notes.pending.length + " proposal" + (notes.pending.length === 1 ? "" : "s") + " not decided yet." : "Draft only; nothing is sent."}</span></div>`;
   }
@@ -391,6 +420,24 @@
         $("owner-answer").innerHTML = ownerHtml();
       };
     }
+    const picker = $("notes-meeting");
+    if (picker) {
+      picker.onchange = async () => {
+        notesMeeting = Number(picker.value);
+        try {
+          notes = await api("/api/notes?meeting=" + notesMeeting);
+        } catch (error) {
+          notes = null;
+          fail(error);
+        }
+        $("notes-box").innerHTML = notesHtml();
+        bindNotesCopy();
+      };
+    }
+    bindNotesCopy();
+  }
+
+  function bindNotesCopy() {
     const copy = $("notes-copy");
     if (copy) {
       copy.onclick = async () => {

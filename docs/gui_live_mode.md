@@ -67,7 +67,7 @@ they are computed by code from the approved task list and the stored proposals, 
   For a person, it lists the tasks they own.
 - **Meeting notes (draft)** (`GET /api/notes?meeting=N`, default the current meeting): who spoke, the approved
   decisions with the lines behind them, what was rejected or is not decided yet, open clarification questions, and
-  the open tasks per person. **Copy notes** copies the Markdown; nothing is sent. The design planned the notes as a
+  the open tasks per person. **Copy notes** copies the Markdown; nothing is sent. A list next to the heading picks the meeting: every saved meeting is there, the current one by default (or the last saved one while the current meeting is still a draft). The design planned the notes as a
   model call; they are written by code instead, because the prompts are frozen at `freeze-2026-12-17` and a template
   cites exactly the lines the coordinator approved, with nothing added.
 
