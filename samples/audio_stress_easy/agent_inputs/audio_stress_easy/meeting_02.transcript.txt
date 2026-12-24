@@ -1,0 +1,7 @@
+Zeynep: Quick updates, please.
+Erdem: The API docs are done, I merged them yesterday.
+Selin: The sign-up page needs more time. Can I have until the 15th?
+Zeynep: Alright, the 15th for the sign-up page.
+Zeynep: Deniz, the e-mail templates move to Erdem, and you're on the follow-up survey.
+Erdem: Fine, I'll take the e-mail templates.
+Deniz: And I'll send the follow-up survey by the 21st. It costs $500 for 1,000 responses.

@@ -72,6 +72,12 @@ the mixed `meeting_XX.wav` for listening); faster-whisper `small.en` gave `sampl
   (`datagen.common.find_dates`) does not read spelled ordinals ("by the eighteenth"), which whisper writes for
   some dates. Both are reported as audio effects, not changed before the freeze.
 
+**The same meetings with easier names: `samples/audio_stress_easy`** (23 December 2026, for trying Live Mode; not used
+in any reported result). The text and the answer key are those of `audio_stress` with the names replaced: Ayşe → Zeynep
+(coordinator), Çağrı → Erdem, Şule → Selin, İrem → Deniz. Kokoro made new tracks, one per speaker. In a Live Mode trial
+on a Mac, `small.en` still misheard three names in meeting 1 ("Erdom", "Selen", "Denny's") and none in meeting 2; they
+can be corrected in the transcript before the run. There are no mixed `meeting_XX.wav` files for this copy.
+
 ## Install
 
 The two models are not project dependencies; install them where the audio is made (a Colab T4 is enough):

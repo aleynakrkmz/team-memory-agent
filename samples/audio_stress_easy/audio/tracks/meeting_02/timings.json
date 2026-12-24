@@ -1,0 +1,61 @@
+{
+  "meeting": 2,
+  "sample_rate": 24000,
+  "voices": {
+    "Zeynep": "af_heart",
+    "Erdem": "am_michael",
+    "Selin": "bf_emma",
+    "Deniz": "am_adam"
+  },
+  "lines": [
+    {
+      "line_id": "L1",
+      "speaker": "Zeynep",
+      "text": "Quick updates, please.",
+      "start": 0.0,
+      "end": 1.85
+    },
+    {
+      "line_id": "L2",
+      "speaker": "Erdem",
+      "text": "The API docs are done, I merged them yesterday.",
+      "start": 2.2,
+      "end": 6.4
+    },
+    {
+      "line_id": "L3",
+      "speaker": "Selin",
+      "text": "The sign-up page needs more time. Can I have until the 15th?",
+      "start": 6.75,
+      "end": 11.25
+    },
+    {
+      "line_id": "L4",
+      "speaker": "Zeynep",
+      "text": "Alright, the 15th for the sign-up page.",
+      "start": 11.6,
+      "end": 14.425
+    },
+    {
+      "line_id": "L5",
+      "speaker": "Zeynep",
+      "text": "Deniz, the e-mail templates move to Erdem, and you're on the follow-up survey.",
+      "start": 14.775,
+      "end": 19.625
+    },
+    {
+      "line_id": "L6",
+      "speaker": "Erdem",
+      "text": "Fine, I'll take the e-mail templates.",
+      "start": 19.975,
+      "end": 22.9
+    },
+    {
+      "line_id": "L7",
+      "speaker": "Deniz",
+      "text": "And I'll send the follow-up survey by the 21st. It costs $500 for 1,000 responses.",
+      "start": 23.25,
+      "end": 30.225
+    }
+  ]
+}
