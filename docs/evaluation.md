@@ -448,7 +448,7 @@ main row, not the first-pass row.
   create and an assign, so the converted assign duplicated the create. **Reverted** (`0c653f2`); PR #26 keeps
   fixes 1 and 2.
 - One run per row: differences of a few changes are within the variation between runs (in a meeting with an
-  empty task list, where no fix applies, two runs still differed). The three-repeat comparison is still to do.
+  empty task list, where no fix applies, two runs still differed). The three-repeat comparison came later: the development run of 16 December ran three repeats, identical at temperature 0 (`docs/report_evaluation_draft.md`).
 - The remaining refusals point at the extractor: new tasks split into create + assign, and new tasks labelled
   as updates. That is the next change to try before the freeze.
 
