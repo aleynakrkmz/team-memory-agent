@@ -1,0 +1,26 @@
+{
+  "project_id": "audio_stress_easy",
+  "coordinator": "Zeynep",
+  "members": [
+    {
+      "name": "Zeynep",
+      "role": "coordinator",
+      "aliases": []
+    },
+    {
+      "name": "Erdem",
+      "role": "backend",
+      "aliases": []
+    },
+    {
+      "name": "Selin",
+      "role": "frontend",
+      "aliases": []
+    },
+    {
+      "name": "Deniz",
+      "role": "design",
+      "aliases": []
+    }
+  ]
+}
