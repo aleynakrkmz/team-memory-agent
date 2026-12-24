@@ -1,0 +1,21 @@
+meeting,event_id,gold_task,expected,proposal_index,proposed,action,result,problems,supported,committed
+1,E1,T1,create T1 'German translation' owner=Rafael due=2026-10-05,0,create new 'German translation' owner=Rafael due=2026-10-05,create,correct,,True,True
+1,E2,T2,create T2 'Trial conversion study' owner=Rafael due=2026-10-31,1,create new 'Trial conversion study' owner=Rafael due=2026-10-31,create,correct,,True,True
+1,E3,T3,create T3 'Map view' owner=Rafael due=2026-10-31,2,create new 'Map view implementation' owner=Rafael due=2026-10-31,create,correct,,True,True
+2,E6,T4,create T4 'Board meeting numbers' owner=None due=2026-10-20,0,create new 'Board meeting numbers' owner=None due=2026-10-20,create,correct,,True,True
+2,E7,T5,create T5 'Refund request analysis' owner=Rafael due=2026-10-10,1,create new 'Refund request analysis' owner=Rafael due=2026-10-10,create,correct,,True,True
+2,E4,T1,cancel T1 'German translation',,,cancel,missed,,,
+2,E5,T3,cancel T3 'Map view',,,cancel,missed,,,
+3,E8,T2,assign T2 'Trial conversion study' owner=Oscar,0,assign T2 'Trial conversion study' owner=Oscar,assign,correct,,True,True
+3,E9,T5,complete T5 'Refund request analysis',1,complete T5 'Refund request analysis',complete,correct,,True,True
+3,E10,T4,complete T4 'Board meeting numbers',2,complete T4 'Board meeting numbers',complete,correct,,True,True
+3,E11,T6,create T6 'Partner welcome kit' owner=Hana due=2026-11-02,3,create new 'Welcome kit' owner=Hana due=2026-11-02,create,correct,,True,True
+4,,,,0,create new 'putting' owner=Rafael due=2026-11-03,create,extra,,False,True
+4,E12,T6,set_due_date T6 'Partner welcome kit' due=2026-10-28,,,set_due_date,missed,,,
+4,E13,T2,cancel T2 'Trial conversion study',,,cancel,missed,,,
+4,E14,T7,create T7 'Uptime alerts' owner=Oscar due=2026-11-04,,,create,missed,,,
+4,E15,T8,create T8 'Trade fair demo' owner=Rafael due=2026-11-03,,,create,missed,,,
+5,E16,T8,complete T8 'Trade fair demo',0,complete T8 'Trade fair demo',complete,correct,,True,True
+5,E17,T7,cancel T7 'Uptime alerts',1,cancel T7 'Uptime alerts',cancel,correct,,True,True
+5,E19,T9,create T9 'Server move to Frankfurt' owner=Oscar due=2026-11-01,2,create new 'Server move to frankfurt' owner=None due=None,create,wrong,owner missing; due_date missing,True,True
+5,E18,T6,assign T6 'Partner welcome kit' owner=Oscar,,,assign,missed,,,

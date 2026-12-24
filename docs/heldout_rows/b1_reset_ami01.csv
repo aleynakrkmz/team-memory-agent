@@ -1,0 +1,26 @@
+meeting,event_id,gold_task,expected,proposal_index,proposed,action,result,problems,supported,committed
+1,,,,0,create new 'new remote control' owner=Alima due=None,create,extra,,False,True
+1,,,,1,create new 'I don't know' owner=None due=None,create,extra,,False,True
+1,,,,2,create new 'Kay sounds like we' owner=None due=None,create,extra,,False,True
+1,E1,T1,create T1 'Working design' owner=Alima due=None,,,create,missed,,,
+1,E2,T2,create T2 'Technical functions design' owner=Iain due=None,,,create,missed,,,
+1,E3,T3,create T3 'User requirements specification' owner=None due=None,,,create,missed,,,
+1,E4,T4,create T4 'Meeting minutes' owner=Rose due=None,,,create,missed,,,
+1,E5,T5,create T5 'E-mail the slides' owner=Rose due=None,,,create,missed,,,
+1,E6,T6,create T6 'Check whether the remote is for televisions only' owner=Rose due=None,,,create,missed,,,
+2,,,,0,create new 'long-lasting energy source' owner=None due=None,create,extra,,False,True
+2,,,,1,create new 'Cause then' owner=None due=None,create,extra,,False,True
+2,,,,2,create new 'long-life battery' owner=Jessy due=None,create,extra,,False,True
+2,E7,T3,complete T3 'User requirements specification',,,complete,missed,,,
+2,E8,T2,complete T2 'Technical functions design',,,complete,missed,,,
+2,E9,T1,complete T1 'Working design',,,complete,missed,,,
+2,E10,T6,complete T6 'Check whether the remote is for televisions only',,,complete,missed,,,
+2,E11,T7,create T7 'Components concept' owner=Alima due=None,,,create,missed,,,
+2,E12,T8,create T8 'User interface concept' owner=Iain due=None,,,create,missed,,,
+2,E13,T9,create T9 'Trend watching' owner=Jessy due=None,,,create,missed,,,
+3,,,,0,create new 'Cause I' owner=Alima due=None,create,extra,,False,True
+3,E14,T7,complete T7 'Components concept',,,complete,missed,,,
+3,E15,T9,complete T9 'Trend watching',,,complete,missed,,,
+3,E16,T10,create T10 'Look and feel design' owner=None due=None,,,create,missed,,,
+3,E17,T11,create T11 'Product evaluation' owner=None due=None,,,create,missed,,,
+3,E18,T12,create T12 'Clay prototype' owner=None due=None,,,create,missed,,,

@@ -1,0 +1,18 @@
+meeting,event_id,gold_task,expected,proposal_index,proposed,action,result,problems,supported,committed
+1,E1,T1,create T1 'Supplier price import' owner=Amara due=None,0,create new 'Supplier price import' owner=Amara due=None,create,correct,,True,True
+1,E2,T2,create T2 'Duplicate account cleanup' owner=Sofia due=None,1,create new 'Duplicate account cleanup' owner=Sofia due=None,create,correct,,True,True
+1,E3,T3,create T3 'Beta tester list' owner=Amara due=2026-10-26,2,create new 'Compile beta testers list' owner=Amara due=2026-10-26,create,correct,,True,True
+2,E7,T4,create T4 'App store screenshots' owner=None due=None,0,create new 'App store screenshots' owner=Julia due=None,create,correct,,True,True
+2,E4,T1,set_due_date T1 'Supplier price import' due=2026-10-31,,,set_due_date,missed,,,
+2,E5,T3,complete T3 'Beta tester list',,,complete,missed,,,
+2,E6,T2,cancel T2 'Duplicate account cleanup',,,cancel,missed,,,
+3,E10,T5,create T5 'Customer interview notes' owner=Sofia due=2026-11-13,0,create new 'Customer interview notes' owner=Sofia due=2026-11-13,create,correct,,True,True
+3,E8,T1,assign T1 'Supplier price import' owner=Sofia,,,assign,missed,,,
+3,E9,T4,cancel T4 'App store screenshots',,,cancel,missed,,,
+4,E13,T6,create T6 'Pricing table redesign' owner=None due=2026-11-23,0,create new 'Pricing table redesign' owner=Sofia due=2026-11-23,create,correct,,True,True
+4,E11,T1,complete T1 'Supplier price import',,,complete,missed,,,
+4,E12,T5,set_due_date T5 'Customer interview notes' due=2026-11-30,,,set_due_date,missed,,,
+5,E16,T7,create T7 'Monthly revenue summary' owner=None due=2026-11-21,0,create new 'Monthly revenue summary' owner=Sofia due=2026-11-21,create,correct,,True,True
+5,E14,T6,assign T6 'Pricing table redesign' owner=Julia,1,assign T6 'Pricing table redesign' owner=Sofia,assign,wrong,owner wrong,False,True
+5,E15,T5,set_due_date T5 'Customer interview notes' due=2026-11-25,,,set_due_date,missed,,,
+5,E17,T8,create T8 'Backup restore drill' owner=Sofia due=2026-11-26,,,create,missed,,,
