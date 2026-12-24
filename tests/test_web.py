@@ -685,3 +685,55 @@ def test_live_mode_script_has_the_transcript_import(tmp_path):
     script = client.get("/live.js").text
     for marker in ("import-form", "/api/transcript/import", "windows-1254"):
         assert marker in script
+
+
+def test_a_new_project_starts_empty_and_the_old_one_comes_back(tmp_path):
+    db, client = _client(tmp_path)
+    _setup(client)
+    _add(client, "Can", "First project.")
+    listed = client.get("/api/projects").json()
+    assert listed == {"current": "memory", "projects": [{"name": "memory", "project_id": "studio", "meeting_no": 1}]}
+
+    fresh = client.post("/api/projects/open", json={}).json()
+    assert fresh["ready"] is False
+    assert client.get("/api/projects").json()["projects"] == listed["projects"]
+    assert _setup(client, project_id="second")["lines"] == []
+    _import(client, "\n".join(f"{speaker}: {text}" for speaker, text in MEETING_ONE))
+    _wait(client, client.post("/api/runs", json={"system": "b1"}).json()["run_id"])
+    assert client.post("/api/proposals/P1/decision", json={"decision": "approve"}).status_code == 200
+    assert len(client.get("/api/tasks").json()["tasks"]) == 1
+
+    back = client.post("/api/projects/open", json={"name": "memory"}).json()
+    assert back["project_id"] == "studio"
+    assert [line["text"] for line in back["lines"]] == ["First project."]
+    assert back["tasks"] == []
+    second = next(item for item in client.get("/api/projects").json()["projects"] if item["project_id"] == "second")
+    again = client.post("/api/projects/open", json={"name": second["name"]}).json()
+    assert len(again["tasks"]) == 1
+    assert again["run"]["status"] == "completed"
+    assert db.is_file()
+
+
+def test_only_listed_projects_open_and_none_while_the_agent_runs(tmp_path):
+    db, client = _client(tmp_path)
+    _setup(client)
+    for name in ("nope", "../memory", ""):
+        assert client.post("/api/projects/open", json={"name": name}).status_code == 404
+    client.app.state.session.set_running(True)
+    assert client.post("/api/projects/open", json={}).json()["error"] == "busy"
+    client.app.state.session.set_running(False)
+    assert client.get("/api/session").json()["project_id"] == "studio"
+
+
+def test_an_upload_stays_in_the_project_it_started_in(tmp_path):
+    class Switching(FakeTranscriber):
+        def transcribe(self, path):
+            assert client.post("/api/projects/open", json={}).status_code == 200
+            return super().transcribe(path)
+
+    _, client = _client(tmp_path, transcriber=Switching())
+    _setup(client)
+    assert _tracks(client, {"Can.wav": b"c"}).status_code == 200
+    assert client.get("/api/session").json()["ready"] is False
+    back = client.post("/api/projects/open", json={"name": "memory"}).json()
+    assert [line["text"] for line in back["lines"]] == ["hello from the recording"]

@@ -22,6 +22,8 @@
   let tracksBusy = false;
   // Text in the paste box that has not been added yet; kept across page updates.
   let transcriptDraft = "";
+  // The projects saved next to this one: { current, projects: [{ name, project_id, meeting_no }] }
+  let projects = { current: null, projects: [] };
   // Read-only outputs (design §3), computed by the server from the approved list.
   let load = null;
   let notes = null;
@@ -47,6 +49,12 @@
     const month = String(now.getMonth() + 1).padStart(2, "0");
     const day = String(now.getDate()).padStart(2, "0");
     return `${now.getFullYear()}-${month}-${day}`;
+  }
+
+  function weekLater(day) {
+    const next = new Date(day + "T00:00:00Z");
+    next.setUTCDate(next.getUTCDate() + 7);
+    return next.toISOString().slice(0, 10);
   }
 
   async function api(path, options) {
@@ -110,6 +118,11 @@
       notesMeeting = null;
     }
     session = next;
+    try {
+      projects = await api("/api/projects");
+    } catch {
+      projects = { current: null, projects: [] }; // a server started before this page has no project list
+    }
     proposals = session.ready ? await api("/api/proposals") : { proposals: [] };
     await refreshOutputs();
     render();
@@ -165,14 +178,54 @@
     statusPills();
     const root = $("live-root");
     if (!session || !session.ready) {
-      root.innerHTML = setupHtml();
+      root.innerHTML = projectsHtml() + setupHtml();
       bindSetup();
+      bindProjects();
       return;
     }
-    root.innerHTML = liveHtml();
+    root.innerHTML = projectsHtml() + liveHtml();
     paintTrace();
     bindLive();
     bindOutputs();
+    bindProjects();
+  }
+
+  function projectsHtml() {
+    const saved = projects.projects;
+    const isNew = !saved.some((item) => item.name === projects.current);
+    if (isNew && !saved.length) return "";
+    const running = session.run && session.run.status === "running";
+    const off = running ? "disabled" : "";
+    const options = (isNew ? '<option value="" selected>New project</option>' : "") + saved.map((item) => `<option value="${esc(item.name)}"${item.name === projects.current ? " selected" : ""}>${esc(item.project_id)} · meeting ${item.meeting_no}</option>`).join("");
+    return `<div class="tools" id="project-bar"><label class="meta" for="project-pick">Project</label><select id="project-pick" ${off}>${options}</select>${isNew ? "" : `<button type="button" id="project-new" ${off}>New project</button>`}</div>`;
+  }
+
+  async function openProject(name) {
+    try {
+      await api("/api/projects/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    clearTracks();
+    transcriptDraft = "";
+    ownerAnswer = null;
+    notesMeeting = null;
+    traceLines = [];
+    shownMeeting = null;
+    await refreshAll();
+    window.scrollTo(0, 0);
+  }
+
+  function bindProjects() {
+    const pick = $("project-pick");
+    if (pick) pick.onchange = () => { if (pick.value) openProject(pick.value); };
+    const fresh = $("project-new");
+    if (fresh) fresh.onclick = () => openProject(null);
   }
 
   function setupHtml() {
@@ -314,7 +367,7 @@
             <option value="b2">B2</option>
           </select>
           <button type="button" id="run-agent" class="primary" ${running || done || !session.lines.length ? "disabled" : ""}>${running ? "Running…" : "Run agent"}</button>
-          ${done ? '<button type="button" id="next-meeting">Next meeting</button><input id="next-date" type="date" value="' + esc(session.meeting_date) + '">' : ""}
+          ${done ? '<button type="button" id="next-meeting">Next meeting</button><input id="next-date" type="date" value="' + esc(weekLater(session.meeting_date)) + '">' : ""}
         </div>
         ${session.run && session.run.error ? `<p class="warn">${esc(session.run.error)}</p>` : ""}
         <div class="trace" id="trace" aria-live="polite"></div>
